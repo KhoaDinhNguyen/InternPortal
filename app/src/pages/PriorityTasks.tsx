@@ -4,7 +4,7 @@ import { narrowPageClass } from "@styles/ui";
 import { useState } from "react";
 import { cn } from "@lib/cn";
 import { sectionCardClass } from "@styles/ui";
-import { useForms } from "../features/forms/hooks";
+import { useFormAssignments } from "../features/forms/hooks";
 import PriorityTaskForm from "../features/priorityTasks/components/PriorityTaskForm";
 import PriorityTaskList from "../features/priorityTasks/components/PriorityTaskList";
 import { usePriorityTasksAdmin } from "../features/priorityTasks/hooks";
@@ -20,11 +20,11 @@ type View = "current" | "history";
  */
 export default function PriorityTasksPage() {
   const store = usePriorityTasksAdmin();
-  const { forms } = useForms();
+  const { assignments } = useFormAssignments();
   const [view, setView] = useState<View>("current");
 
-  // Links can point at any portal page or award form
-  const pages = [...INTERNAL_PAGES, ...forms.map((f) => ({ path: `/forms/${f.id}`, label: `Form: ${f.name}` }))];
+  // Links can point at any portal page or a sent award form (which must belong to the task's user)
+  const pages = [...INTERNAL_PAGES, ...assignments.map((a) => ({ path: `/forms/${a.id}`, label: `Form: ${a.template.name} (${a.userName})` }))];
   const confirmed = useConfirmed();
   const rowProps = {
     users: store.users,

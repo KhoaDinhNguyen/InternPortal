@@ -115,7 +115,7 @@ export default function OverridesCard({ overrides, today, onSave, onRemove }: Ov
                         setKind(k.id);
                         setError("");
                       }}
-                      className={cn(toggleChipClass(kind === k.id), "bg-white px-3 py-2 text-sm")}>
+                      className={cn(toggleChipClass(kind === k.id), "bg-surface px-3 py-2 text-sm")}>
                       {k.label}
                     </button>
                   ))}
@@ -152,7 +152,7 @@ export default function OverridesCard({ overrides, today, onSave, onRemove }: Ov
             )}
 
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={reset} className="rounded-lg border bg-white px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
+              <button type="button" onClick={reset} className="rounded-lg border bg-surface px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
                 Cancel
               </button>
               <button type="button" onClick={save} disabled={busy} className={cn(primaryButtonClass, "py-1.5")}>

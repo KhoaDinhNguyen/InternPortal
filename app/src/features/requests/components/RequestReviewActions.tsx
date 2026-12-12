@@ -49,7 +49,7 @@ export default function RequestReviewActions({ requestId, subject, onReview }: R
         />
         <div className="flex gap-1.5">
           <button type="button" disabled={busy} onClick={() => decide("rejected")} className={REJECT}>
-            {busy ? "Rejecting…" : "✕ Confirm reject"}
+            {busy ? "Rejecting…" : "Confirm reject"}
           </button>
           <button
             type="button"
@@ -69,7 +69,7 @@ export default function RequestReviewActions({ requestId, subject, onReview }: R
         {busy ? "Approving…" : "Approve"}
       </button>
       <button type="button" disabled={busy} onClick={() => setRejecting(true)} aria-label={`Reject ${subject}`} className={REJECT}>
-        ✕ Reject
+        Reject
       </button>
     </div>
   );

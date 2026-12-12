@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import Icon from "@icons/Icon";
 import { cn } from "@lib/cn";
 import { inputClass, labelClass, primaryButtonClass } from "@styles/ui";
@@ -16,7 +17,7 @@ export default function LoginForm({ form, emailRef, passwordRef }: LoginFormProp
   const passwordError = form.errorFor("password");
 
   return (
-    <form action={form.submit} noValidate className="flex flex-col gap-4 rounded-card border bg-white p-6 shadow-lg shadow-slate-900/5 sm:p-8">
+    <form action={form.submit} noValidate className="flex flex-col gap-4 rounded-card border bg-surface p-6 shadow-lg shadow-slate-900/5 sm:p-8">
       <div>
         <label htmlFor="email" className={labelClass}>
           Email
@@ -41,9 +42,14 @@ export default function LoginForm({ form, emailRef, passwordRef }: LoginFormProp
       </div>
 
       <div>
-        <label htmlFor="password" className={labelClass}>
-          Password
-        </label>
+        <div className="flex items-baseline justify-between">
+          <label htmlFor="password" className={labelClass}>
+            Password
+          </label>
+          <Link to="/forgot-password" className="text-xs font-semibold text-primary hover:underline">
+            Forgot password?
+          </Link>
+        </div>
         <div className="relative">
           <input
             ref={passwordRef}

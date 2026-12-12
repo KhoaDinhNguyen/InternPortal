@@ -61,7 +61,7 @@ export default function FriendButtons({ onFriendAdded }: FriendButtonsProps) {
           className={cn(iconButtonClass, "relative size-7")}>
           <MailIcon size={14} />
           {waiting > 0 && (
-            <span aria-hidden="true" className="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-white" />
+            <span aria-hidden="true" className="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-surface" />
           )}
         </button>
       </div>

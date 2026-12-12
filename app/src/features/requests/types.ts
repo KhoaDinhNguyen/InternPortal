@@ -44,8 +44,9 @@ export type PortalRequest = ProfileUpdateRequest | HoursLogRequest | AwardFormRe
 
 /**
  * Profile-review outcomes, ticket alerts (new, claimed, assigned, unclaimed, resolved), the
- * one rolling notice that tells admins which interns have hour logs waiting, and
- * events / meetings scheduled (or cancelled) on the Schedule page
+ * one rolling notice that tells admins which interns have hour logs waiting, award forms
+ * sent and submitted, company-wide events, meetings scheduled (or cancelled) on the Schedule page,
+ * and a change to the user's own payment details
  */
 export type NotificationKind =
   | ReviewDecision
@@ -56,9 +57,11 @@ export type NotificationKind =
   | "ticketResolved"
   | "hoursPending"
   | "formSubmitted"
+  | "formAssigned"
   | "event"
   | "meeting"
-  | "eventCancelled";
+  | "eventCancelled"
+  | "paymentChanged";
 
 export interface UserNotification {
   /** Numeric so it can be shown through the existing Announcement widget */
@@ -68,4 +71,6 @@ export interface UserNotification {
   title: string;
   body: string;
   createdAt: string;
+  /** Button for this notice only (e.g. "Recomplete" on a rejected award form); overrides the kind's usual one */
+  link?: { label: string; to: string };
 }

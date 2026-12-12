@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Icon from "@icons/Icon";
 import { cn } from "@lib/cn";
+import { readTheme } from "../../settings/utils";
 
 // The picker and its emoji list are large, so they load the first time the menu opens
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
@@ -11,13 +12,15 @@ const PICKER_STYLE = { "--epr-picker-border-radius": "var(--radius-card)" } as R
 interface EmojiMenuProps {
   /** Called with the chosen emoji (e.g. "😀"); the menu closes after a pick */
   onPick: (emoji: string) => void;
+  /** Which edge of the button the menu lines up with ("right" when the button sits at the right of the row) */
+  align?: "left" | "right";
 }
 
 /**
  * Smiley button next to the message box. Opens an emoji menu above it (search, categories,
  * skin tones). Closes on a pick, a click outside, or Escape.
  */
-export default function EmojiMenu({ onPick }: EmojiMenuProps) {
+export default function EmojiMenu({ onPick, align = "left" }: EmojiMenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -55,10 +58,13 @@ export default function EmojiMenu({ onPick }: EmojiMenuProps) {
       </button>
 
       {open && (
-        <div role="dialog" aria-label="Emoji picker" className="absolute bottom-full left-0 z-50 mb-2 rounded-card shadow-xl">
+        <div
+          role="dialog"
+          aria-label="Emoji picker"
+          className={cn("absolute bottom-full z-50 mb-2 rounded-card shadow-xl", align === "right" ? "right-0" : "left-0")}>
           <Suspense
             fallback={
-              <div className="flex h-95 w-80 items-center justify-center rounded-card border bg-white text-caption text-muted">
+              <div className="flex h-95 w-80 items-center justify-center rounded-card border bg-surface text-caption text-muted">
                 Loading emojis…
               </div>
             }>
@@ -68,7 +74,7 @@ export default function EmojiMenu({ onPick }: EmojiMenuProps) {
                 onPick(data.emoji);
               }}
               emojiStyle="native"
-              colorScheme="light"
+              colorScheme={readTheme()}
               previewConfig={{ showPreview: false }}
               searchPlaceholder="Search emoji"
               autoFocusSearch

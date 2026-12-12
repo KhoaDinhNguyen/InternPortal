@@ -1,23 +1,33 @@
 import { useEffect } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import BrandMark from "@components/BrandMark";
 import Icon from "@icons/Icon";
 import { cn } from "@lib/cn";
 import { navTarget } from "../features/tour/steps";
-import { ADMIN_PAGES, portalPages, type NavItem } from "./navigation";
+import { ChevronDown } from "lucide-react";
+import { sidebarSections, type NavItem } from "./navigation";
+import { useMoreGroup } from "./useMoreGroup";
 
 interface PortalSidebarProps {
   isAdmin: boolean;
   unreadMessages: number;
   openTickets: number;
+  /** Requests waiting for review (everyone's for admins, the user's own otherwise) */
+  pendingRequests: number;
   /** Phones and small tablets: the menu is open (it slides in over the page) */
   open: boolean;
   onClose: () => void;
+  /** The quick tour is pointing at a tab in the "More" group: show it open */
+  revealMore?: boolean;
 }
 
-const BADGE_LABELS = { unreadMessages: "unseen messages", openTickets: "open tickets" } as const;
+const BADGE_LABELS = {
+  unreadMessages: "unseen messages",
+  openTickets: "open tickets",
+  pendingRequests: "requests waiting for review",
+} as const;
 
-/** Sidebar link with its icon; the current page gets a filled background and a blue bar */
+/** Sidebar link with its icon, edge to edge with square corners; the current page gets a filled background and a blue bar */
 function SidebarLink({ item, count, onNavigate }: { item: NavItem; count: number; onNavigate: () => void }) {
   return (
     <NavLink
@@ -27,7 +37,7 @@ function SidebarLink({ item, count, onNavigate }: { item: NavItem; count: number
       data-tour={navTarget(item.to)}
       className={({ isActive }) =>
         cn(
-          "group flex items-center gap-3 rounded-r-lg border-l-4 py-2 pr-3 pl-3 text-sm transition-colors",
+          "group flex items-center gap-3 border-l-4 py-2 pr-4 pl-3 text-sm transition-colors",
           isActive ? "border-primary bg-primary-light font-semibold text-primary" : "border-transparent font-medium text-ink hover:bg-slate-200/60",
         )
       }>
@@ -49,14 +59,23 @@ function SidebarLink({ item, count, onNavigate }: { item: NavItem; count: number
 }
 
 /**
- * Left sidebar: the logo, the portal pages (each with an icon; Direct Messages and
- * Tickets show unread / open counts), and, for admins, the admin pages under an "Admin" heading.
+ * Left sidebar: the logo, the everyday pages (each with an icon; Direct Messages shows unread
+ * messages), then right after Events a "More" dropdown with the pages used now and then
+ * (Organization/Team, Request History, Forms, Tickets), and for admins the admin pages under
+ * an "Admin" heading.
+ * The group folds away and stays as it was left; folded, it shows the total of its counts
+ * (waiting requests, open tickets) so nothing needing attention is hidden.
  * On wide screens it's always shown; below `md` it's a menu that slides in from the left
  * (opened from the ☰ button in the top bar) and closes on a link, the backdrop or Escape.
  */
-export default function PortalSidebar({ isAdmin, unreadMessages, openTickets, open, onClose }: PortalSidebarProps) {
-  const counts = { unreadMessages, openTickets };
+export default function PortalSidebar({ isAdmin, unreadMessages, openTickets, pendingRequests, open, onClose, revealMore = false }: PortalSidebarProps) {
+  const counts = { unreadMessages, openTickets, pendingRequests };
   const countOf = (item: NavItem) => (item.badge ? counts[item.badge] : 0);
+  const sections = sidebarSections(isAdmin);
+  const more = useMoreGroup(revealMore);
+  const moreCounts = sections.more.filter((item) => item.badge && countOf(item) > 0);
+  const moreTotal = moreCounts.reduce((sum, item) => sum + countOf(item), 0);
+  const moreSummary = moreCounts.map((item) => `${countOf(item)} ${item.badge ? BADGE_LABELS[item.badge] : ""}`).join(", ");
 
   useEffect(() => {
     if (!open) return;
@@ -78,29 +97,61 @@ export default function PortalSidebar({ isAdmin, unreadMessages, openTickets, op
           open ? "flex max-md:animate-[drawer-in_0.2s_ease-out]" : "hidden",
         )}>
         <div className="mb-5 flex items-center gap-2.5 px-4">
-          <BrandMark />
-          <span className="flex-1 font-bold">Intern Portal</span>
+          {/* The logo goes back to the dashboard */}
+          <Link to="/" onClick={onClose} title="Go to the dashboard" className="flex flex-1 items-center gap-2.5 rounded-md">
+            <BrandMark />
+            <span className="font-bold">Lalaforever Portal</span>
+          </Link>
           <button type="button" onClick={onClose} aria-label="Close menu" className="rounded-md p-1 text-muted hover:bg-slate-200 md:hidden">
             <Icon name="close" size={18} />
           </button>
         </div>
 
-        <nav aria-label="Pages" className="flex flex-col gap-0.5 pr-3">
-          {portalPages(isAdmin).map((item) => (
+        <nav aria-label="Pages" className="flex flex-col gap-0.5">
+          {sections.main.map((item) => (
             <SidebarLink key={item.to} item={item} count={countOf(item)} onNavigate={onClose} />
           ))}
+
+          {/* "More", right after Events: opens downward, its pages listed under it in the same column as the others */}
+          <button
+            type="button"
+            onClick={more.toggle}
+            aria-expanded={more.expanded}
+            aria-controls="sidebar-more-pages"
+            className="group flex items-center gap-3 border-l-4 border-transparent py-2 pr-4 pl-3 text-left text-sm font-medium text-ink transition-colors hover:bg-slate-200/60">
+            <span className="min-w-0 flex-1">More</span>
+            {/* Folded: what's waiting inside, added up */}
+            {!more.expanded && moreTotal > 0 && (
+              <>
+                <span
+                  aria-hidden="true"
+                  title={moreSummary}
+                  className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-2xs font-bold text-white">
+                  {moreTotal}
+                </span>
+                <span className="sr-only">, {moreSummary}</span>
+              </>
+            )}
+            <ChevronDown aria-hidden="true" size={16} className={cn("shrink-0 text-muted transition-transform", more.expanded && "rotate-180")} />
+          </button>
+          <div id="sidebar-more-pages" hidden={!more.expanded} className="flex flex-col gap-0.5">
+            {sections.more.map((item) => (
+              <SidebarLink key={item.to} item={item} count={countOf(item)} onNavigate={onClose} />
+            ))}
+          </div>
         </nav>
 
         {isAdmin && (
-          <nav aria-labelledby="admin-nav-heading" className="mt-6 flex flex-col gap-0.5 border-t border-slate-200 pt-4 pr-3">
+          <nav aria-labelledby="admin-nav-heading" className="mt-6 flex flex-col gap-0.5 border-t border-slate-200 pt-4">
             <h2 id="admin-nav-heading" className="mb-1.5 px-4 text-xs font-semibold text-muted">
               Admin
             </h2>
-            {ADMIN_PAGES.map((item) => (
+            {sections.admin.map((item) => (
               <SidebarLink key={item.to} item={item} count={countOf(item)} onNavigate={onClose} />
             ))}
           </nav>
         )}
+
       </aside>
     </>
   );

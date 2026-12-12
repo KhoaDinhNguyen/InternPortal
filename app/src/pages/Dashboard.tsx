@@ -1,4 +1,5 @@
 import PageHeader from "@components/PageHeader";
+import { useConfirmed } from "@components/toast/toastContext";
 import { widePageClass } from "@styles/ui";
 import AnnouncementsWidget from "../features/announcements/components/AnnouncementsWidget";
 import CalendarWidget from "../features/calendar/components/CalendarWidget";
@@ -23,6 +24,7 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { announcements, todos, calendar, docs, quickLinks } = usePortal();
   const priorityTasks = useMyPriorityTasks();
+  const confirmed = useConfirmed();
   const { availability } = useMyAvailability();
 
   const hour = new Date().getHours();
@@ -51,7 +53,7 @@ export default function DashboardPage() {
         </div>
         <div className="flex w-full shrink-0 flex-col gap-4 lg:w-80">
           <div data-tour="priority-tasks">
-            <PriorityTasksWidget tasks={priorityTasks} />
+            <PriorityTasksWidget tasks={priorityTasks.tasks} onClose={confirmed(priorityTasks.close, "Priority task closed")} />
           </div>
           <div data-tour="availability">
             <AvailabilityWidget availability={availability} />

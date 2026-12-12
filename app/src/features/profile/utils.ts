@@ -1,15 +1,22 @@
-import type { Profile } from "../login/types";
+import type { Profile, ProfileInput, UserRole } from "../login/types";
+import type { User } from "../../lib/supabase.types";
 import type {
   Certificate,
   Duration,
   Education,
   EntrySection,
   Job,
+  OnboardingDraft,
+  OnboardingErrors,
+  PasswordDraft,
+  PasswordErrors,
   PaymentDraft,
   PaymentInfo,
+  PaymentInput,
   ProfileDraft,
   ProfileErrorKey,
   ProfileErrors,
+  ProfileSection,
   ProfileTab,
 } from "./types";
 
@@ -67,7 +74,7 @@ export function paymentSummary(payment?: PaymentInfo) {
   if (!payment) return "";
   if (payment.method === "zelle") return `Zelle: ${[payment.zelleTag, payment.zellePhone].filter(Boolean).join(" · ")}`;
 
-  return `Bank: ${payment.bankName} ${payment.accountType} ${maskDigits(payment.accountNumber)} (routing ${maskDigits(payment.routingNumber)})`;
+  return `Bank: ${payment.bankName} ${payment.accountType} ${maskDigits(payment.accountLast4)} (routing ${maskDigits(payment.routingNumber)})`;
 }
 
 /* ---------- Draft <-> Profile ---------- */
@@ -80,6 +87,7 @@ const EMPTY_PAYMENT: PaymentDraft = {
   accountHolder: "",
   routingNumber: "",
   accountNumber: "",
+  accountLast4: "",
   accountType: "checking",
 };
 
@@ -120,16 +128,18 @@ export function jobError(j: Job) {
   return null;
 }
 
-function toPayment(p: PaymentDraft): PaymentInfo | undefined {
+function toPayment(p: PaymentDraft): PaymentInput | undefined {
   if (p.method === "zelle") return { method: "zelle", zelleTag: p.zelleTag.trim(), zellePhone: p.zellePhone.trim() };
   if (p.method === "bank") {
+    const accountNumber = digitsOnly(p.accountNumber);
     return {
       method: "bank",
       bankName: p.bankName.trim(),
       accountHolder: p.accountHolder.trim(),
       routingNumber: digitsOnly(p.routingNumber),
-      accountNumber: digitsOnly(p.accountNumber),
       accountType: p.accountType,
+      // Left blank: the server keeps the number on file
+      ...(accountNumber && { accountNumber }),
     };
   }
 
@@ -140,7 +150,7 @@ function toPayment(p: PaymentDraft): PaymentInfo | undefined {
  * The profile to save: trimmed, only the chosen payment method kept. Education, certificate
  * and job entries were already checked and trimmed by their Add / Update button.
  */
-export function draftToProfile(d: ProfileDraft): Profile {
+export function draftToProfile(d: ProfileDraft): ProfileInput {
   const name = d.name.trim();
   const payment = toPayment(d.payment);
 
@@ -181,7 +191,9 @@ export function validateDraft(d: ProfileDraft, openSections: EntrySection[] = []
     if (!p.accountHolder.trim()) errors.accountHolder = "Account holder name is required";
     if (digitsOnly(p.routingNumber).length !== 9) errors.routingNumber = "Routing number must be 9 digits";
     const account = digitsOnly(p.accountNumber).length;
-    if (account < 4 || account > 17) errors.accountNumber = "Account number must be 4 to 17 digits";
+    // Blank keeps the number on file, so it's only required when there is none
+    if (account === 0 && !p.accountLast4) errors.accountNumber = "Account number is required";
+    else if (account > 0 && (account < 4 || account > 17)) errors.accountNumber = "Account number must be 4 to 17 digits";
   }
 
   return errors;
@@ -202,19 +214,137 @@ export const ERROR_TAB: Record<ProfileErrorKey, ProfileTab | null> = {
   form: null,
 };
 
-/** Profile tabs, left to right */
+/** The profile parts that share one draft, in nav order */
 export const PROFILE_TABS: { id: ProfileTab; label: string }[] = [
-  { id: "basic", label: "Basic Info" },
+  { id: "basic", label: "Basic info" },
   { id: "background", label: "Background" },
   { id: "payment", label: "Payment" },
 ];
 
-export const tabId = (tab: ProfileTab) => `profile-tab-${tab}`;
-export const panelId = (tab: ProfileTab) => `profile-panel-${tab}`;
+/** Every section of the profile page's side nav, top to bottom */
+export const PROFILE_SECTIONS: { id: ProfileSection; label: string; description: string }[] = [
+  { id: "basic", label: "Basic info", description: "Your name and how to reach you." },
+  { id: "background", label: "Background", description: "Skills, languages, education, certificates and work history." },
+  { id: "payment", label: "Payment", description: "How you'd like to be paid." },
+  { id: "forms", label: "Forms", description: "Award forms sent to you. Open one to see its details." },
+  { id: "security", label: "Security", description: "Your sign-in email and password." },
+];
+
+/** The sections a role sees: admins aren't sent forms, so they have no Forms section */
+export function sectionsFor(role: UserRole | null) {
+  return PROFILE_SECTIONS.filter((s) => s.id !== "forms" || role !== "admin");
+}
+
+/** Whether `value` (e.g. from `?section=`) is one of the role's sections */
+export function isSectionFor(role: UserRole | null, value: string | null): value is ProfileSection {
+  return sectionsFor(role).some((s) => s.id === value);
+}
+
+/** Basic info, Background and Payment share the profile draft and its save button */
+export const isProfileTab = (section: ProfileSection): section is ProfileTab => PROFILE_TABS.some((t) => t.id === section);
+
+export const sectionNavId = (section: ProfileSection) => `profile-nav-${section}`;
 
 /** The first tab (left to right) that has an error, or null */
 export function firstErrorTab(errors: ProfileErrors): ProfileTab | null {
   const tabs = (Object.keys(errors) as ProfileErrorKey[]).filter((k) => errors[k]).map((k) => ERROR_TAB[k]);
 
   return PROFILE_TABS.find((t) => tabs.includes(t.id))?.id ?? null;
+}
+
+/* ---------- Passwords and first login ---------- */
+
+/** Same rules as the auth mock: 8+ characters with a letter and a number, typed the same twice */
+export function passwordErrors({ password, confirmPassword }: PasswordDraft): PasswordErrors {
+  const errors: PasswordErrors = {};
+
+  if (!password) errors.password = "Enter a new password";
+  else if (password.length < 8) errors.password = "Use at least 8 characters";
+  else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) errors.password = "Use at least one letter and one number";
+
+  if (!confirmPassword) errors.confirmPassword = "Type the new password again";
+  else if (password && confirmPassword !== password) errors.confirmPassword = "The passwords don't match";
+
+  return errors;
+}
+
+export const PASSWORD_HINT = "At least 8 characters, with a letter and a number.";
+
+/**
+ * Interns, Intern Leaders and NorthStar members must finish first-login setup
+ * (basic info + their own password) before anything else. Admins go straight
+ * to the profile page instead when they have no profile yet.
+ */
+export function needsOnboarding(user: User) {
+  return user.role !== "admin" && (!user.profile || !!user.mustChangePassword);
+}
+
+/**
+ * Everything the first-login form checks before saving; empty when it can be saved.
+ * `needsPassword` is false once the new password is set (e.g. the info failed to save after it).
+ */
+export function validateOnboarding(d: OnboardingDraft, needsPassword = true): OnboardingErrors {
+  const errors: OnboardingErrors = {};
+
+  if (!d.name.trim()) errors.name = "Full name is required";
+  if (!d.phone.trim()) errors.phone = "Phone number is required";
+  return needsPassword ? { ...errors, ...passwordErrors(d) } : errors;
+}
+
+/**
+ * The profile to save from the first-login form: the basic fields, with anything
+ * already saved (background, payment) kept as it was
+ */
+export function onboardingProfile(d: OnboardingDraft, saved: Profile | null): Profile {
+  const name = d.name.trim();
+  return {
+    ...saved,
+    name,
+    preferredName: d.preferredName.trim() || name.split(" ")[0],
+    phone: d.phone.trim(),
+  };
+}
+
+/* ---------- Profile photo ---------- */
+
+/** Largest photo file accepted before it's shrunk (5 MB) */
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+/** Side of the stored square photo, in px (sharp at the 72 px banner size on high-density screens) */
+const PHOTO_SIDE = 256;
+
+export const PHOTO_HINT = "Optional. A JPG, PNG or GIF up to 5 MB. Everyone in the portal can see it.";
+
+/** Why a picked file can't be the profile photo, or null */
+export function photoFileError(file: File): string | null {
+  if (!file.type.startsWith("image/")) return "Choose an image file (JPG, PNG or GIF).";
+  if (file.size > MAX_PHOTO_BYTES) return "Choose a photo of 5 MB or smaller.";
+  return null;
+}
+
+/** Crops the middle square of a photo and shrinks it to PHOTO_SIDE px, as a JPEG data URL */
+export async function photoToDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Couldn't read that image"));
+      image.src = url;
+    });
+
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = PHOTO_SIDE;
+    canvas.height = PHOTO_SIDE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Couldn't read that image");
+
+    // JPEG has no transparency: paint white behind see-through PNGs instead of black
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

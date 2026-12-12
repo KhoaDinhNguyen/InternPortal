@@ -23,7 +23,8 @@ const FIELD = cn(inputClass, "w-full text-caption");
 
 /**
  * Create / edit a priority task: priority title and user are required; the
- * description and a link (portal page, or an outside URL such as a Google Form) are optional.
+ * description and a link (portal page, or an outside URL such as a Google Form) are optional,
+ * and the admin can let the user close the task themselves.
  */
 export default function PriorityTaskForm({ users, pages, task, onSave, onCancel }: PriorityTaskFormProps) {
   const [title, setTitle] = useState(task?.title ?? "");
@@ -32,6 +33,7 @@ export default function PriorityTaskForm({ users, pages, task, onSave, onCancel 
   const [linkKind, setLinkKind] = useState<LinkKind>(task?.link?.kind ?? "none");
   const [internalPath, setInternalPath] = useState(task?.link?.kind === "internal" ? task.link.target : "");
   const [url, setUrl] = useState(task?.link?.kind === "external" ? task.link.target : "");
+  const [userCanClose, setUserCanClose] = useState(!!task?.userCanClose);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const idPrefix = task ? `edit-${task.id}` : "new-priority";
@@ -49,6 +51,7 @@ export default function PriorityTaskForm({ users, pages, task, onSave, onCancel 
       userId,
       description,
       link: linkKind === "none" ? undefined : { kind: linkKind, target: linkKind === "internal" ? internalPath : url.trim() },
+      userCanClose,
     });
     setSaving(false);
 
@@ -61,6 +64,7 @@ export default function PriorityTaskForm({ users, pages, task, onSave, onCancel 
       setLinkKind("none");
       setInternalPath("");
       setUrl("");
+      setUserCanClose(false);
     }
   }
 
@@ -162,6 +166,11 @@ export default function PriorityTaskForm({ users, pages, task, onSave, onCancel 
           </div>
         )}
       </div>
+
+      <label className="flex items-center gap-2 text-caption font-semibold">
+        <input type="checkbox" checked={userCanClose} onChange={(e) => setUserCanClose(e.target.checked)} className="size-4 cursor-pointer accent-primary" />
+        Let the user close this task themselves
+      </label>
 
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={saving} className={cn(primaryButtonClass, "text-caption")}>

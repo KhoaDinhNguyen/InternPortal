@@ -7,7 +7,6 @@ import CardHeader from "@components/CardHeader";
 import EmptyState from "@components/EmptyState";
 import { DismissCompleteButton, FilterButton } from "./TodoButtons";
 
-import { authUser } from "../mockData";
 import type { TodoStore } from "../types";
 
 interface TodoWidgetProps {
@@ -22,7 +21,7 @@ interface TodoWidgetProps {
  * - Add new to-do task
  */
 export default function TodoWidget({ todoStore }: TodoWidgetProps) {
-  const { todos, toggle, addTodo, removeCompletedTodos } = todoStore;
+  const { me: authUser, people, todos, toggle, addTodo, removeCompletedTodos } = todoStore;
   const { filter, setFilter, filteredTodos, filterConfigs } = useTodoFilter(todos, authUser);
 
   return (
@@ -50,7 +49,7 @@ export default function TodoWidget({ todoStore }: TodoWidgetProps) {
         )}
       </div>
 
-      <NewTodoPanel addTodo={addTodo} />
+      <NewTodoPanel addTodo={addTodo} authUser={authUser} people={people} />
     </Card>
   );
 }

@@ -35,7 +35,7 @@ export default function CenteredCardLayout({
           <p className="mt-1 text-caption text-muted">{subtitle}</p>
         </div>
 
-        <div className="rounded-card border bg-white p-6 shadow-lg shadow-slate-900/5 sm:p-8">{children}</div>
+        <div className="rounded-card border bg-surface p-6 shadow-lg shadow-slate-900/5 sm:p-8">{children}</div>
 
         {bottom}
       </div>

@@ -16,16 +16,18 @@ const rowButtonClass = "rounded-md border px-3 py-1 text-xs font-semibold whites
 /** Renders one teammate: avatar, name, email, department, role, and Profile / Message buttons */
 export default function OrgMemberRow({ member, onViewProfile, onMessage }: OrgMemberRowProps) {
   return (
-    <div className="flex items-center gap-3 rounded-card border border-divider bg-white px-3 py-2.5">
-      <Avatar name={member.name} size={34} />
+    <div className="flex items-center gap-3 rounded-card border border-divider bg-surface px-3 py-2.5">
+      <Avatar name={member.name} size={34} src={member.avatarUrl} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-bold">
           {member.name}
           {member.isMe && <span className="text-xs font-normal text-muted"> (you)</span>}
         </div>
         <div className="mt-0.5 truncate text-xs text-muted">
-          {member.department || "No department"}
-          {member.hasProfile ? ` · ${member.email}` : " · Profile not completed yet"}
+          {/* Admins have no department */}
+          {member.role === "admin"
+            ? member.email
+            : `${member.department || "No department"} · ${member.hasProfile ? member.email : "Profile not completed yet"}`}
         </div>
       </div>
       <span className={cn("rounded-md border px-2 py-0.5 text-2xs font-bold whitespace-nowrap", ROLE_BADGE_CLASSES[member.role])}>

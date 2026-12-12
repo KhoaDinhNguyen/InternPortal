@@ -1,7 +1,7 @@
 import type { PersonAvailability } from "../availability/types";
 import { coversRange, dayAvailability, formatTime, isDateKey, isTime, toMinutes, weekdayOf } from "../availability/utils";
 import type { CalendarEvent } from "../calendar/types";
-import { EVENT_KIND_COLORS, EVENT_KIND_LABELS, MAX_EVENT_DESCRIPTION, MAX_EVENT_LOCATION, MAX_EVENT_TITLE, MAX_NAMES_SHOWN } from "./mockData";
+import { MAX_EVENT_DESCRIPTION, MAX_EVENT_LOCATION, MAX_EVENT_TITLE, MAX_NAMES_SHOWN, MEETING_COLOR } from "./mockData";
 import type { EventAudience, EventInput, ScheduledEvent, ScheduleTab, TeamOption } from "./types";
 
 export const scheduleTabId = (tab: ScheduleTab) => `schedule-tab-${tab}`;
@@ -52,7 +52,7 @@ export function upcomingEvents(events: ScheduledEvent[], today: string) {
     .sort((a, b) => a.date.localeCompare(b.date) || toMinutes(a.start) - toMinutes(b.start));
 }
 
-/** Scheduled events as dashboard-calendar entries (they open the Schedule page instead of being removed there) */
+/** Scheduled meetings as dashboard-calendar entries (they open the Schedule page instead of being removed there) */
 export function toCalendarEvents(events: ScheduledEvent[]): CalendarEvent[] {
   return events.map((e) => {
     const [year, month, day] = e.date.split("-").map(Number);
@@ -61,8 +61,8 @@ export function toCalendarEvents(events: ScheduledEvent[]): CalendarEvent[] {
       day,
       month: month - 1,
       year,
-      title: `${EVENT_KIND_LABELS[e.kind]}: ${e.title} — ${formatTime(e.start)}`,
-      color: EVENT_KIND_COLORS[e.kind],
+      title: `Meeting: ${e.title} — ${formatTime(e.start)}`,
+      color: MEETING_COLOR,
       scheduledId: e.id,
     };
   });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { FRIEND_INVITATIONS_KEY, friendsApi } from "../../lib/friendsApi";
-import { subscribe } from "../../lib/mockStore";
+import { friendsApi } from "../../lib/friendsApi";
+import { subscribe } from "../../lib/live";
 import type { FriendInvitation, Worker } from "./types";
 import { connectionWith } from "./utils";
 
@@ -21,7 +21,7 @@ export function useFriends(myId: string) {
     friendsApi.listWorkers().then(({ data }) => setWorkers(data));
     loadInvitations();
 
-    return subscribe(FRIEND_INVITATIONS_KEY, loadInvitations);
+    return subscribe("invitations", loadInvitations);
   }, []);
 
   const incoming = invitations.filter((i) => i.to.id === myId && i.status === "pending");

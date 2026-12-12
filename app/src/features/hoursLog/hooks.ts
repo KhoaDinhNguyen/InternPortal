@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { hoursApi } from "../../lib/hoursApi";
 import { DEFAULT_REQUIREMENTS, internConfigApi } from "../../lib/internConfigApi";
-import { REQUESTS_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import type { InternRequirements, InternshipPeriod } from "../internConfig/types";
-import type { HourEntry, HourLog, HoursStore } from "./types";
+import type { HourEntry, HourLog, HoursStore, ReserveUse } from "./types";
 import { TODAY } from "./mockData";
 import { getWeekDates, initialViewDate, isInPeriod, shiftWeeks } from "./utils";
 
@@ -11,9 +11,11 @@ import { getWeekDates, initialViewDate, isInPeriod, shiftWeeks } from "./utils";
  * - A list of entries (pending, approved and rejected)
  * - Their requirements and internship dates (set by admins on Hours Log Configuration)
  * - A submit function; new logs wait for admin approval
+ * - Reserved hours they've used, and `applyReserve()` to top up a short week (no approval)
  */
 export function useHoursEntries(): HoursStore {
   const [entries, setEntries] = useState<HourEntry[]>([]);
+  const [reserveUses, setReserveUses] = useState<ReserveUse[]>([]);
   const [requirements, setRequirements] = useState<InternRequirements>(DEFAULT_REQUIREMENTS);
   const [entriesLoaded, setEntriesLoaded] = useState(false);
   const [requirementsLoaded, setRequirementsLoaded] = useState(false);
@@ -31,8 +33,16 @@ export function useHoursEntries(): HoursStore {
       setRequirementsLoaded(true);
     });
 
+    const loadReserve = () => hoursApi.listMyReserveUses().then(({ data }) => setReserveUses(data));
+    loadReserve();
+
     // Statuses change when an admin reviews a log, possibly in another tab
-    return subscribe(REQUESTS_KEY, loadEntries);
+    const offRequests = subscribe("requests", loadEntries);
+    const offReserve = subscribe("reserve", loadReserve);
+    return () => {
+      offRequests();
+      offReserve();
+    };
   }, []);
 
   async function logHours(log: HourLog): Promise<string | null> {
@@ -43,7 +53,15 @@ export function useHoursEntries(): HoursStore {
     return null;
   }
 
-  return { entries, requirements, loading: !entriesLoaded || !requirementsLoaded, logHours };
+  async function applyReserve(weekStart: string): Promise<string | null> {
+    const { data, error } = await hoursApi.applyReserve(weekStart);
+    if (error || !data) return error?.message ?? "Could not use reserved hours";
+
+    setReserveUses((us) => (us.some((u) => u.id === data.id) ? us : [...us, data]));
+    return null;
+  }
+
+  return { entries, requirements, loading: !entriesLoaded || !requirementsLoaded, logHours, reserveUses, applyReserve };
 }
 
 /**

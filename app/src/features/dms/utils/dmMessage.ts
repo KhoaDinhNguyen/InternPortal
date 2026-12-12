@@ -1,15 +1,19 @@
-import type { DmConversation, DmMessage, MessageStatus, MessageReaction } from "../types";
+import type { DmConversation, DmMessage, MessageStatus, MessageReaction, SendOptions } from "../types";
+
+/** A message needs text, at least one attachment, or both */
+export const hasContent = (text: string, opts?: SendOptions) => !!text.trim() || (opts?.attachments?.length ?? 0) > 0;
 
 export function buildMessage(
   senderId: string,
   text: string,
-  opts?: { replyToMessageId?: string; status?: MessageStatus }): DmMessage {
+  opts?: SendOptions & { status?: MessageStatus }): DmMessage {
 
   return {
     id: `m${Date.now()}`,
     senderId,
     contentType: "text",
     text: text.trim(),
+    ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
     status: opts?.status ?? "sending",
     createdAt: new Date().toISOString(),
     replyToMessageId: opts?.replyToMessageId

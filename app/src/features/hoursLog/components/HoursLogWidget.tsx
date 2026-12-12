@@ -10,6 +10,8 @@ import {
   loggedEntries,
   longDate,
   pendingEntries,
+  reserveFillable,
+  reserveSummary,
   sumHours,
 } from "../utils";
 import PostHoursLog from "./PostHoursLog";
@@ -17,6 +19,7 @@ import HoursBar from "./HoursBar";
 import HoursEntry from "./HoursEntry";
 import WeekNavigator from "./WeekNavigator";
 import RequirementCard from "./RequirementCard";
+import ReserveCard from "./ReserveCard";
 
 interface HoursLogWidgetProps {
   /** Mount once `hoursStore.loading` is false: the first week shown depends on the internship dates */
@@ -26,7 +29,8 @@ interface HoursLogWidgetProps {
 /**
  * Hours Log page content:
  * - Heading with the internship dates and this week's / the internship's approved totals
- * - Weekly and internship requirement progress, outside the log card
+ * - Weekly and internship requirement progress, outside the log card, and the reserved hours
+ *   (approved hours over the weekly target, saved automatically to fill a short week)
  * - Log card: week navigation, hours bar, the selected day's entries with their approval
  *   status, and the form to log new hours
  *
@@ -34,7 +38,7 @@ interface HoursLogWidgetProps {
  * only days inside the internship can be logged.
  */
 export default function HoursLogWidget({ hoursStore }: HoursLogWidgetProps) {
-  const { entries, requirements, logHours } = hoursStore;
+  const { entries, requirements, logHours, reserveUses, applyReserve } = hoursStore;
   const { startDate, endDate, weeklyHours, internshipHours } = requirements;
   const { selectedWeek, canGoBack, canGoForward, viewDate, setViewDate, moveWeek } = useHoursWeek(requirements);
 
@@ -44,6 +48,14 @@ export default function HoursLogWidget({ hoursStore }: HoursLogWidgetProps) {
 
   const weekApproved = sumHours(counted.filter((e) => inWeek(e.date)));
   const weekPending = sumHours(pending.filter((e) => inWeek(e.date)));
+  // Reserved hours: earned automatically over the weekly target, used on short weeks by choice
+  const reserve = reserveSummary(counted, reserveUses, weeklyHours);
+  const weekStart = selectedWeek[0];
+  const weekReserved = reserve.usedByWeek[weekStart] ?? 0;
+  const weekInInternship = selectedWeek.some((d) => isInPeriod(d, requirements));
+  const fillable = weekInInternship ? reserveFillable(weekApproved, weekReserved, weeklyHours, reserve.balance) : 0;
+
+  // Reserved hours were already approved and counted, so they don't add to the internship total
   const internshipApproved = sumHours(counted);
   const internshipPending = sumHours(pending);
   const approvedToDate = sumHours(counted.filter((e) => e.date <= viewDate));
@@ -89,7 +101,13 @@ export default function HoursLogWidget({ hoursStore }: HoursLogWidgetProps) {
 
       {/* Requirement progress sits above the log card, side by side from sm up */}
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <RequirementCard label="Weekly requirement" approved={weekApproved} pending={weekPending} requirement={weeklyHours} />
+        <RequirementCard
+          label="Weekly requirement"
+          approved={weekApproved}
+          reserved={weekReserved}
+          pending={weekPending}
+          requirement={weeklyHours}
+        />
         <RequirementCard
           label="Internship requirement"
           approved={internshipApproved}
@@ -97,9 +115,14 @@ export default function HoursLogWidget({ hoursStore }: HoursLogWidgetProps) {
           requirement={internshipHours}
           tone="purple"
         />
+        {weeklyHours > 0 && (
+          <div className="sm:col-span-2">
+            <ReserveCard balance={reserve.balance} weekReserved={weekReserved} fillable={fillable} weekStart={weekStart} onApply={applyReserve} />
+          </div>
+        )}
       </div>
 
-      <div className="overflow-hidden rounded-card border bg-white">
+      <div className="overflow-hidden rounded-card border bg-surface">
         {/* Week overview */}
         <div className="pt-4">
           <WeekNavigator week={selectedWeek} canGoBack={canGoBack} canGoForward={canGoForward} moveWeek={moveWeek} />

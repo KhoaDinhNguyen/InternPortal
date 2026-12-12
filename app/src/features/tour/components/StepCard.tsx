@@ -1,5 +1,6 @@
 import type { TourStep } from "../types";
-import { progressLabel, tourButtonClass, tourOutlineButtonClass } from "../utils";
+import { cn } from "@lib/cn";
+import { progressLabel, tourButtonClass, tourCardClass, tourOutlineButtonClass } from "../utils";
 import TourCloseButton from "./TourCloseButton";
 
 interface StepCardProps {
@@ -15,7 +16,7 @@ interface StepCardProps {
   onClose: () => void;
 }
 
-/** One stop of the tour (blue, white text): what the lit-up widget or tab is, a progress bar ("3 of 14"), Back / Next and an x */
+/** One stop of the tour (blue, white text): what the lit-up widget, tab or top-bar item is, a progress bar ("3 of 14"), Back / Next and an x */
 export default function StepCard({ step, current, total, style, cardRef, onBack, onNext, onClose }: StepCardProps) {
   const label = progressLabel(current, total);
   const last = current === total;
@@ -28,7 +29,7 @@ export default function StepCard({ step, current, total, style, cardRef, onBack,
       aria-labelledby="tour-step-title"
       aria-describedby="tour-step-text"
       style={style}
-      className="fixed w-[min(22rem,calc(100vw-2rem))] animate-[tour-in_0.2s_ease-out] rounded-card bg-primary p-5 text-white shadow-2xl">
+      className={cn("fixed w-[min(22rem,calc(100vw-2rem))] animate-[tour-in_0.2s_ease-out] p-5", tourCardClass)}>
       <div className="flex items-start justify-between gap-3">
         <h2 id="tour-step-title" className="text-base leading-snug font-bold">
           {step.title}

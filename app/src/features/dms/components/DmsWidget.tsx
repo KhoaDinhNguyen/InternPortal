@@ -8,13 +8,14 @@ import { useAutoScrollBottom } from "../hooks/useAutoScrollBottom";
 
 import ThreadPanel from "./ThreadPanel";
 
-import { ME_ID } from "../mockData";
 import ConversationList from "./ConversationList";
 import FriendButtons from "../../friends/components/FriendButtons";
-import type { DmUser, DmConversation, DmMessage } from "../types";
+import type { DmUser, DmConversation, DmMessage, SendOptions } from "../types";
 
 interface DmsWidgetProps {
   fullscreen: boolean;
+  /** The signed-in account id */
+  authId: string;
   sortedConvos: DmConversation[];
   activeId: string | null;
   active: DmConversation | null;
@@ -24,12 +25,8 @@ interface DmsWidgetProps {
   openConvo: (id: string) => void;
   /** Opens (or starts) the one-to-one chat with a person */
   openDirectWith: (user: DmUser) => void;
-  sendMessage: (
-    text: string,
-    opts?: {
-      replyToMessageId?: string;
-    },
-  ) => DmMessage | null;
+  /** Text, photos and / or a voice message */
+  sendMessage: (text: string, opts?: SendOptions) => DmMessage | null;
   toggleReaction: (convoId: string, msgId: string, emoji: string) => void;
   togglePin: (convoId: string) => void;
   toggleMute: (convoId: string) => void;
@@ -37,6 +34,7 @@ interface DmsWidgetProps {
 
 export default function DmsWidget(props: DmsWidgetProps) {
   const {
+    authId,
     activeId,
     otherUser,
     convoName,
@@ -52,10 +50,8 @@ export default function DmsWidget(props: DmsWidgetProps) {
     fullscreen,
   } = props;
 
-  const { draft, setDraft, replyTo, inputRef, startReply, cancelReply, send } = useMessageComposer(
-    sendMessage,
-    activeId,
-  );
+  const { draft, setDraft, replyTo, inputRef, startReply, cancelReply, send, attachments, addImages, addFiles, setVoiceMessage, removeAttachment, attachError } =
+    useMessageComposer(sendMessage, activeId);
 
   const { hoveredMsgId, handlersFor } = useHoverMessageId();
 
@@ -70,7 +66,7 @@ export default function DmsWidget(props: DmsWidgetProps) {
       <Card>
         <CardHeader title="Direct Messages" count={totalUnread > 0 ? totalUnread : undefined} />
         <ConversationList
-          authId={ME_ID}
+          authId={authId}
           activeId={activeId}
           conversations={sortedConvos}
           convoName={convoName}
@@ -85,7 +81,7 @@ export default function DmsWidget(props: DmsWidgetProps) {
   // Full page: no outer border; the conversation list and the open chat are split by a single line, with no gap.
   // Side by side from md up; stacked (list first) on phones.
   return (
-    <div className="flex h-full min-h-120 flex-col bg-white md:flex-row">
+    <div className="flex h-full min-h-120 flex-col bg-surface md:flex-row">
       <section
         aria-label="Conversations"
         className="flex max-h-80 shrink-0 flex-col border-b border-divider md:max-h-none md:w-76 md:border-r md:border-b-0">
@@ -94,7 +90,7 @@ export default function DmsWidget(props: DmsWidgetProps) {
           <FriendButtons onFriendAdded={(w) => openDirectWith({ id: w.id, displayName: w.name })} />
         </div>
         <ConversationList
-          authId={ME_ID}
+          authId={authId}
           activeId={activeId}
           conversations={sortedConvos}
           convoName={convoName}
@@ -106,7 +102,7 @@ export default function DmsWidget(props: DmsWidgetProps) {
 
       <section aria-label={active ? `Chat with ${convoName(active)}` : "Chat"} className="flex min-h-120 min-w-0 flex-1 flex-col md:min-h-0">
         <ThreadPanel
-          authId={ME_ID}
+          authId={authId}
           active={active}
           name={active ? convoName(active) : ""}
           otherUser={active?.type === "direct" ? otherUser(active) : null}
@@ -125,6 +121,12 @@ export default function DmsWidget(props: DmsWidgetProps) {
           replyTo={replyTo}
           onCancelReply={cancelReply}
           inputRef={inputRef}
+          attachments={attachments}
+          onAddImages={addImages}
+          onAddFiles={addFiles}
+          onVoiceMessage={setVoiceMessage}
+          onRemoveAttachment={removeAttachment}
+          attachError={attachError}
         />
       </section>
     </div>

@@ -4,18 +4,18 @@ import { cn } from "@lib/cn";
 import { inputClass, labelClass, primaryButtonClass, sectionCardClass } from "@styles/ui";
 import type { AuthError } from "../../../lib/supabase.types";
 import { ROLE_LABELS } from "../../login/mockData";
+import type { User } from "../../../lib/supabase.types";
 import type { UserRole } from "../../login/types";
-import type { FormTemplate } from "../../forms/types";
 import type { TitleWithCount } from "../../titles/types";
 import type { NewAccount } from "../hooks";
-import { ROLE_CHOICES, roleFrom } from "../utils";
+import { accountWithEmail, emailTakenMessage, ROLE_CHOICES, roleFrom } from "../utils";
 
 interface CreateUserCardProps {
   titles: TitleWithCount[];
-  /** Award forms; those given to the chosen title can be sent as priority tasks */
-  forms?: FormTemplate[];
+  /** Existing accounts: an email already in this list can't be used again */
+  users: User[];
   /** Resolves to the error, or null when the account was created */
-  onCreate: (input: NewAccount, formTasks: FormTemplate[]) => Promise<AuthError | null>;
+  onCreate: (input: NewAccount) => Promise<AuthError | null>;
 }
 
 const FIELD = cn(inputClass, "w-full text-caption");
@@ -25,7 +25,7 @@ const FIELD = cn(inputClass, "w-full text-caption");
  * admin-managed list) and optionally a department; the account joins that title's group
  * chat straight away. Interns can be made Intern Leaders with a checkbox.
  */
-export default function CreateUserCard({ titles, forms = [], onCreate }: CreateUserCardProps) {
+export default function CreateUserCard({ titles, users, onCreate }: CreateUserCardProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("intern");
@@ -35,37 +35,34 @@ export default function CreateUserCard({ titles, forms = [], onCreate }: CreateU
   const [error, setError] = useState("");
   const toast = useToast();
   const [creating, setCreating] = useState(false);
-  const [sendFormTasks, setSendFormTasks] = useState(true);
 
   const needsTitle = role !== "admin";
-  // Award forms the chosen title gets; offered as priority tasks for the new user
-  const titleForms = needsTitle && titleId ? forms.filter((f) => f.titleIds.includes(titleId)) : [];
+  // One email = one account = one role (the database and the Edge Function enforce it too)
+  const taken = email.trim() ? accountWithEmail(users, email) : null;
+  const takenMessage = taken ? emailTakenMessage(email, taken.role) : "";
+  const shownError = error || takenMessage;
 
   async function create(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!email.trim()) return setError("Email is required");
+    if (taken) return setError(takenMessage);
     if (!password.trim()) return setError("Password is required");
     if (needsTitle && !titleId) return setError("Choose a title");
 
     setCreating(true);
-    const formTasks = sendFormTasks ? titleForms : [];
-    const err = await onCreate(
-      {
-        email,
-        password: password.trim(),
-        role: roleFrom(role, leader),
-        titleId: needsTitle ? titleId : null,
-        department: needsTitle ? department.trim() : "",
-      },
-      formTasks,
-    );
+    const err = await onCreate({
+      email: email.trim().toLowerCase(),
+      password: password.trim(),
+      role: roleFrom(role, leader),
+      titleId: needsTitle ? titleId : null,
+      department: needsTitle ? department.trim() : "",
+    });
     setCreating(false);
 
     if (err) return setError(err.message);
 
     const groupName = titles.find((t) => t.id === titleId)?.name;
-    const tasks = formTasks.length ? ` and given ${formTasks.length} priority task${formTasks.length === 1 ? "" : "s"}` : "";
-    toast(`${email.trim()} created${needsTitle && groupName ? `, added to the ${groupName} group chat` : ""}${tasks}`);
+    toast(`${email.trim()} created${needsTitle && groupName ? `, added to the ${groupName} group chat` : ""}`);
     setEmail("");
     setPassword("");
     setLeader(false);
@@ -100,6 +97,8 @@ export default function CreateUserCard({ titles, forms = [], onCreate }: CreateU
                 clearError();
               }}
               placeholder="user@portal.com"
+              aria-invalid={!!taken}
+              aria-describedby={shownError ? "new-user-error" : undefined}
               className={FIELD}
             />
           </div>
@@ -192,26 +191,15 @@ export default function CreateUserCard({ titles, forms = [], onCreate }: CreateU
           </div>
         )}
 
-        {titleForms.length > 0 && (
-          <label className="flex items-start gap-2 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-caption">
-            <input
-              type="checkbox"
-              checked={sendFormTasks}
-              onChange={(e) => setSendFormTasks(e.target.checked)}
-              className="mt-0.5 size-4 cursor-pointer accent-primary"
-            />
-            <span>
-              Add a priority task asking them to complete{" "}
-              <strong>{titleForms.map((f) => f.name).join(", ")}</strong> (shown in red on their dashboard)
-            </span>
-          </label>
-        )}
-
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={creating} className={cn(primaryButtonClass, "text-caption font-bold")}>
+          <button type="submit" disabled={creating || !!taken} className={cn(primaryButtonClass, "text-caption font-bold")}>
             {creating ? "Creating…" : "Create"}
           </button>
-          {error && <p className="text-caption text-danger">{error}</p>}
+          {shownError && (
+            <p id="new-user-error" role="alert" className="text-caption text-danger">
+              {shownError}
+            </p>
+          )}
         </div>
       </form>
     </div>

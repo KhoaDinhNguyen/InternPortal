@@ -1,3 +1,4 @@
+import { Bell, BellOff, Pin, PinOff } from "lucide-react";
 import { formatDmTime } from "../utils/dmFormat";
 import Avatar from "@icons/Avatar";
 import GroupAvatar from "@icons/GroupAvatar";
@@ -15,7 +16,10 @@ interface ThreadHeaderProps {
 
 /** Square toggle button; light blue while switched on */
 const toggleClass = (on?: boolean) =>
-  cn("flex size-7 items-center justify-center rounded-md border text-caption", on ? "bg-primary-light" : "hover:bg-hover");
+  cn(
+    "flex size-8 items-center justify-center rounded-md border transition-colors",
+    on ? "border-primary/40 bg-primary-light text-primary" : "text-muted hover:bg-hover hover:text-primary",
+  );
 
 /** Top bar of the active thread: avatar, name, presence line, mute/pin toggles. */
 export default function ThreadHeader({ convo, name, otherUser, onToggleMute, onTogglePin }: ThreadHeaderProps) {
@@ -41,12 +45,22 @@ export default function ThreadHeader({ convo, name, otherUser, onToggleMute, onT
         </div>
       </div>
 
-      {/* Mute / pin toggles */}
-      <button onClick={onToggleMute} title={convo.isMuted ? "Unmute" : "Mute"} className={toggleClass(convo.isMuted)}>
-        {convo.isMuted ? "🔇" : "🔔"}
+      {/* Mute / pin toggles: the icon shows the current state, the label says what a click does */}
+      <button
+        onClick={onToggleMute}
+        aria-pressed={!!convo.isMuted}
+        aria-label={convo.isMuted ? "Unmute notifications" : "Mute notifications"}
+        title={convo.isMuted ? "Unmute notifications" : "Mute notifications"}
+        className={toggleClass(convo.isMuted)}>
+        {convo.isMuted ? <BellOff size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}
       </button>
-      <button onClick={onTogglePin} title={convo.isPinned ? "Unpin" : "Pin"} className={toggleClass(convo.isPinned)}>
-        📌
+      <button
+        onClick={onTogglePin}
+        aria-pressed={!!convo.isPinned}
+        aria-label={convo.isPinned ? "Unpin conversation" : "Pin conversation"}
+        title={convo.isPinned ? "Unpin conversation" : "Pin conversation"}
+        className={toggleClass(convo.isPinned)}>
+        {convo.isPinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
       </button>
     </div>
   );

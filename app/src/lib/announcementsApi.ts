@@ -1,103 +1,97 @@
-import type { AuthError } from "./supabase.types";
-import type { MockUser } from "../features/login/types";
-import { ANNOUNCEMENTS } from "../features/announcements/mockData";
-import type { Announcement, MyAnnouncements, NewAnnouncement, StoredAnnouncement } from "../features/announcements/types";
+import type { Announcement, MyAnnouncements, NewAnnouncement } from "../features/announcements/types";
 import { audienceLabel, audienceTeams } from "../features/announcements/utils";
-import { ANNOUNCEMENTS_KEY, readList, writeList } from "./mockStore";
-import { delay, readSession, readUsers } from "./supabase";
-import { readTitles } from "./titlesApi";
+import { NOT_SIGNED_IN, dbError, fail, myId, type Result } from "./db";
+import type { Database } from "./database.types";
+import { loadPeople, nameOf, type Person } from "./directory";
+import { changed } from "./live";
+import { supabaseClient } from "./supabaseClient";
+import { loadTitles, titleNameIn } from "./titlesApi";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
+type AnnouncementRow = Database["public"]["Tables"]["announcements"]["Row"];
 
-/** The built-in announcements are for everyone */
-const SEED: StoredAnnouncement[] = ANNOUNCEMENTS.map((a) => ({ ...a, recipientIds: null, createdById: null }));
-const readAnnouncements = () => readList<StoredAnnouncement>(ANNOUNCEMENTS_KEY, SEED);
+/**
+ * The dashboard lists announcements next to the user's notices, and both use numeric ids
+ * from their own table. Announcements get negative ids in the app so the two never clash.
+ */
+const toAppId = (id: number) => -id;
+const toDbId = (id: number) => Math.abs(id);
 
-const displayName = (u: MockUser) => u.profile?.name || u.email;
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-function signedIn() {
-  const session = readSession();
-  return (session && readUsers().find((u) => u.id === session.user.id)) || null;
-}
+const toAnnouncement = (a: AnnouncementRow, people: Map<string, Person>): Announcement => ({
+  id: toAppId(a.id),
+  title: a.title,
+  body: a.body,
+  date: shortDate(a.created_at),
+  tag: a.tag,
+  postedBy: nameOf(people, a.created_by, "Admin"),
+  audience: a.audience_label,
+});
 
-/** Admins, and anyone an admin allowed on the Users page */
-const canPost = (u: MockUser) => u.role === "admin" || !!u.canPostAnnouncements;
-
-/** Admins see every announcement; everyone else sees the ones sent to everyone or to them, and their own */
-const canSee = (u: MockUser, a: StoredAnnouncement) =>
-  u.role === "admin" || a.recipientIds === null || a.createdById === u.id || a.recipientIds.includes(u.id);
-
-/** What the page gets: the announcement without the list of who may see it */
-function toAnnouncement(a: StoredAnnouncement): Announcement {
-  return {
-    id: a.id,
-    title: a.title,
-    body: a.body,
-    date: a.date,
-    tag: a.tag,
-    pinned: a.pinned,
-    postedBy: a.postedBy,
-    audience: a.audience,
-  };
-}
-
-/** The announcements the signed-in user can see, newest first, and whether they may post */
+/** The announcements the signed-in user can see (RLS decides) and hasn't dismissed, newest first */
 async function listMyAnnouncements(): Promise<Result<MyAnnouncements>> {
-  await delay(120);
-  const me = signedIn();
-  if (!me) return { data: { announcements: [], canPost: false }, error: fail("Not signed in", 401) };
+  const meId = await myId();
+  if (!meId) return { data: { announcements: [], canPost: false }, error: NOT_SIGNED_IN };
 
-  const announcements = readAnnouncements()
-    .filter((a) => canSee(me, a))
-    .map(toAnnouncement);
-  return { data: { announcements, canPost: canPost(me) }, error: null };
+  const [list, dismissed, people] = await Promise.all([
+    supabaseClient.from("announcements").select("*").order("created_at", { ascending: false }),
+    supabaseClient.from("announcement_dismissals").select("announcement_id").eq("user_id", meId),
+    loadPeople(),
+  ]);
+  if (list.error) return { data: { announcements: [], canPost: false }, error: dbError(list.error) };
+
+  const hidden = new Set((dismissed.data ?? []).map((d) => d.announcement_id));
+  const me = people.get(meId);
+  return {
+    data: {
+      announcements: (list.data ?? []).filter((a) => !hidden.has(a.id)).map((a) => toAnnouncement(a, people)),
+      canPost: me?.role === "admin" || !!me?.canPostAnnouncements,
+    },
+    error: null,
+  };
 }
 
 /**
  * Admins and allowed users: posts an announcement to the people chosen. Choosing everyone
- * saves it for everyone, so people who join later see it too.
+ * saves it for everyone (the server checks), so people who join later see it too.
  */
 async function postAnnouncement(input: NewAnnouncement): Promise<Result<Announcement | null>> {
-  await delay(250);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-  if (!canPost(me)) return { data: null, error: fail("Only admins and people they allow can post announcements", 403) };
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
 
   const title = input.title.trim();
-  if (!title) return { data: null, error: fail("Add a title", 400) };
-
-  // Everyone the poster could pick: every activated account but their own
-  const others = readUsers().filter((u) => u.id !== me.id && u.role !== null);
+  if (!title) return { data: null, error: fail("Add a title") };
   const ids = [...new Set(input.recipientIds)];
-  if (ids.length === 0) return { data: null, error: fail("Choose who should see it", 400) };
-  if (ids.some((id) => !others.some((u) => u.id === id))) {
-    return { data: null, error: fail("Someone you chose no longer has an account. Choose again.", 400) };
-  }
+  if (ids.length === 0) return { data: null, error: fail("Choose who should see it") };
 
-  const titles = readTitles();
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  const others = [...people.values()].filter((p) => p.id !== meId && p.role !== null);
   const teams = audienceTeams(
-    others.map((u) => {
-      const titleId = u.role !== "admin" ? u.titleId : null;
-      return { id: u.id, name: displayName(u), titleId, titleName: titles.find((t) => t.id === titleId)?.name ?? "" };
+    others.map((p) => {
+      const titleId = p.role !== "admin" ? p.titleId : null;
+      return { id: p.id, name: p.name, titleId, titleName: titleNameIn(titles, titleId) };
     }),
   );
-  const audience = audienceLabel(ids, teams);
 
-  const announcement: StoredAnnouncement = {
-    id: Date.now(),
-    title,
-    body: input.body.trim(),
-    tag: input.tag || "General",
-    date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-    postedBy: displayName(me),
-    audience,
-    recipientIds: audience === "Everyone" ? null : ids,
-    createdById: me.id,
-  };
-  writeList(ANNOUNCEMENTS_KEY, [announcement, ...readAnnouncements()]);
-
-  return { data: toAnnouncement(announcement), error: null };
+  const { data, error } = await supabaseClient.rpc("post_announcement", {
+    p_title: title,
+    p_body: input.body.trim(),
+    p_tag: input.tag || "General",
+    p_recipient_ids: ids,
+    p_audience_label: audienceLabel(ids, teams),
+  });
+  if (error || !data) return { data: null, error: dbError(error) ?? fail("Could not post the announcement") };
+  changed("announcements");
+  return { data: toAnnouncement(data, people), error: null };
 }
 
-export const announcementsApi = { listMyAnnouncements, postAnnouncement };
+/** Hides an announcement for the signed-in user, for good */
+async function dismissAnnouncement(id: number): Promise<Result<null>> {
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
+  const { error } = await supabaseClient.from("announcement_dismissals").upsert({ announcement_id: toDbId(id), user_id: meId });
+  if (error) return { data: null, error: dbError(error) };
+  return { data: null, error: null };
+}
+
+export const announcementsApi = { listMyAnnouncements, postAnnouncement, dismissAnnouncement };

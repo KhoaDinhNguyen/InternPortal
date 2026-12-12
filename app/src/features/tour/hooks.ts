@@ -13,8 +13,8 @@ function markTourSeen(userId: string) {
 }
 
 /**
- * The dashboard walkthrough: a welcome card, then one card per dashboard widget and
- * sidebar tab. It opens by itself the first time someone reaches the dashboard, and
+ * The dashboard walkthrough: a welcome card, then one card per dashboard widget, sidebar tab
+ * and top-bar item. It opens by itself the first time someone reaches the dashboard, and
  * again from the Quick tour button. Closing it (or finishing) counts as seen.
  */
 export function useTour(user: User, pages: TourPage[], canPostAnnouncements: boolean): TourStore {

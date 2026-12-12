@@ -109,16 +109,16 @@ export default function GlobalSearch({ pages, tickets, docs, isAdmin, onMessage 
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
           placeholder="Search…"
-          className="h-9 w-36 rounded-lg border bg-slate-50 pr-3 pl-9 text-sm outline-none transition-[width,background-color] placeholder:text-subtle focus:w-56 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/15 sm:w-56 lg:w-72 lg:focus:w-80"
+          className="h-9 w-36 rounded-lg border bg-slate-50 pr-3 pl-9 text-sm outline-none transition-[width,background-color] placeholder:text-subtle focus:w-56 focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15 sm:w-56 lg:w-72 lg:focus:w-80"
         />
-        <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border bg-white px-1.5 text-2xs text-muted lg:block">/</kbd>
+        <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border bg-surface px-1.5 text-2xs text-muted lg:block">/</kbd>
       </div>
 
       {showPanel && (
         // mousedown would blur the input before the click lands, so keep focus in it
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute top-full right-0 z-50 mt-2 w-[min(26rem,calc(100vw-2rem))] overflow-hidden rounded-card border bg-white shadow-xl">
+          className="absolute top-full right-0 z-50 mt-2 w-[min(26rem,calc(100vw-2rem))] overflow-hidden rounded-card border bg-surface shadow-xl">
           <div id={LIST_ID} role="listbox" aria-label="Search results" className="max-h-[min(28rem,70vh)] overflow-y-auto py-1.5">
             {groups.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted">
@@ -141,7 +141,7 @@ export default function GlobalSearch({ pages, tickets, docs, isAdmin, onMessage 
                         onClick={() => choose(item)}
                         onMouseEnter={() => setActive(flat.indexOf(item))}
                         className={cn("flex cursor-pointer items-center gap-3 px-4 py-2", selected && "bg-primary-light")}>
-                        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-md", selected ? "bg-white text-primary" : "bg-slate-100 text-muted")}>
+                        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-md", selected ? "bg-surface text-primary" : "bg-slate-100 text-muted")}>
                           <Icon name={item.icon} size={16} />
                         </span>
                         <span className="min-w-0 flex-1">

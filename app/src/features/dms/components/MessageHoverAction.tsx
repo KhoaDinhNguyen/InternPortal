@@ -14,7 +14,7 @@ export default function MessageHoverActions({ isAuth, onReact, onReply }: Messag
   return (
     <div
       className={cn(
-        "absolute -top-2.5 z-5 flex gap-0.5 rounded-lg border bg-white px-1 py-0.5 shadow-md",
+        "absolute -top-2.5 z-5 flex gap-0.5 rounded-lg border bg-surface px-1 py-0.5 shadow-md",
         isAuth ? "left-50" : "right-50",
       )}>
       {QUICK_REACTIONS.map((e) => (

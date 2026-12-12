@@ -1,37 +1,40 @@
 import { useToast } from "@components/toast/toastContext";
 import { useState } from "react";
 import { cn } from "@lib/cn";
-import { inputClass, labelClass, primaryButtonClass, sectionCardClass, toggleChipClass } from "@styles/ui";
+import { inputClass, labelClass, primaryButtonClass, sectionCardClass } from "@styles/ui";
 import type { FormDraft } from "../../../lib/formsApi";
-import type { Title } from "../../titles/types";
-import { FIELD_TYPE_LABELS } from "../mockData";
-import type { FormField, FormFieldType, FormStatement, FormTemplate } from "../types";
-import { blankField, blankStatement, move, templateErrors } from "../utils";
+import { VARIABLE_TYPE_LABELS } from "../mockData";
+import type { FormField, FormStatement, FormTemplate, FormVariable, FormVariableType } from "../types";
+import { blankField, blankStatement, blankVariable, move, templateErrors, variableKey } from "../utils";
 
 interface FormEditorProps {
-  /** Form to edit; omitted for a new one */
+  /** Template to edit; omitted for a new one */
   form?: FormTemplate;
-  titles: Title[];
-  /** Resolves to the saved form, or an error message */
+  /** Resolves to the saved template, or an error message */
   onSave: (draft: FormDraft) => Promise<FormTemplate | string>;
   onClose: () => void;
 }
 
 const FIELD = cn(inputClass, "w-full text-caption");
+const ROW_INPUT = cn(inputClass, "py-1.5 text-caption");
 const SMALL = "rounded-md border px-2 py-1 text-xs font-semibold transition-colors hover:bg-hover disabled:opacity-40";
+const HINT = "mb-2 text-2xs text-subtle";
 
 const EMPTY_DRAFT: FormDraft = {
   name: "",
-  awardName: "",
-  amount: "",
+  heading: "{{award}}",
+  subheading: "{{amount}}",
   message: "Congratulations {{name}}! We are honored to award you with the {{award}}.",
-  fields: [{ id: "f-name", label: "Full Name", type: "text", required: true, prefill: "name" }],
+  variables: [
+    { id: "v-award", key: "award", label: "Award name", type: "text", options: [], required: true },
+    { id: "v-amount", key: "amount", label: "Amount", type: "text", options: [], required: true },
+  ],
+  fields: [{ id: "f-name", label: "Full Name", required: true }],
   statements: [{ id: "s-accept", text: "You accept the {{award}} in the amount of {{amount}}.", required: true }],
   signatureNote: "Your signature below confirms everything above is true, correct, and your own.",
-  titleIds: [],
 };
 
-/** Up / down / remove buttons for a field or statement row */
+/** Up / down / remove buttons for a variable, field or statement row */
 function RowControls({ index, count, label, onMove, onRemove }: { index: number; count: number; label: string; onMove: (d: -1 | 1) => void; onRemove: () => void }) {
   return (
     <div className="flex shrink-0 gap-1">
@@ -42,7 +45,7 @@ function RowControls({ index, count, label, onMove, onRemove }: { index: number;
         Down
       </button>
       <button type="button" onClick={onRemove} aria-label={`Remove ${label}`} className={cn(SMALL, "text-danger hover:bg-red-50")}>
-        ✕
+        Remove
       </button>
     </div>
   );
@@ -50,12 +53,12 @@ function RowControls({ index, count, label, onMove, onRemove }: { index: number;
 
 /**
  * Admin editor for an award form template:
- * - Header: award name, amount, message ({{name}}, {{award}}, {{amount}} are filled in per person)
- * - Fields (type + required), statements to tick (required / optional), signature paragraph
- * - Titles that get the form
- * Saving bumps the version; earlier submissions keep the wording they signed.
+ * - Name, heading, subheading and message ({{name}} and each {{variable}} are filled in per person)
+ * - Variables: values the admin picks when sending the form (text, dropdown or date)
+ * - Fields the awardee fills in (all text), statements to tick (required / optional), signature paragraph
+ * Forms already sent and earlier submissions keep their own wording when the template changes.
  */
-export default function FormEditor({ form, titles, onSave, onClose }: FormEditorProps) {
+export default function FormEditor({ form, onSave, onClose }: FormEditorProps) {
   const [draft, setDraft] = useState<FormDraft>(() => (form ? { ...form } : EMPTY_DRAFT));
   const [error, setError] = useState("");
   const toast = useToast();
@@ -64,12 +67,17 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
   const set = (patch: Partial<FormDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
   };
+  const setVariable = (i: number, patch: Partial<FormVariable>) =>
+    set({ variables: draft.variables.map((v, j) => (j === i ? { ...v, ...patch } : v)) });
   const setField = (i: number, patch: Partial<FormField>) => set({ fields: draft.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
   const setStatement = (i: number, patch: Partial<FormStatement>) =>
     set({ statements: draft.statements.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
 
-  function toggleTitle(id: string) {
-    set({ titleIds: draft.titleIds.includes(id) ? draft.titleIds.filter((t) => t !== id) : [...draft.titleIds, id] });
+  /** The placeholder follows the label until the admin types their own */
+  function setVariableLabel(i: number, label: string) {
+    const v = draft.variables[i];
+    const followsLabel = !v.key || v.key === variableKey(v.label);
+    setVariable(i, followsLabel ? { label, key: variableKey(label) } : { label });
   }
 
   async function save(e: React.SubmitEvent<HTMLFormElement>) {
@@ -84,16 +92,16 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
     if (typeof result === "string") return setError(result);
     setError("");
     setDraft({ ...result });
-    toast(`Form saved as version ${result.version}`);
+    toast("Template saved");
   }
 
   return (
-    <form onSubmit={save} className={sectionCardClass} aria-label={form ? `Edit ${form.name}` : "New award form"}>
+    <form onSubmit={save} className={sectionCardClass} aria-label={form ? `Edit ${form.name}` : "New award form template"}>
       <div className="flex items-center justify-between border-b px-6 py-4">
         <div>
-          <h2 className="font-bold">{form ? `Edit: ${form.name}` : "New award form"}</h2>
+          <h2 className="font-bold">{form ? `Edit: ${form.name}` : "New award form template"}</h2>
           <p className="mt-0.5 text-caption text-muted">
-            Use {"{{name}}"}, {"{{award}}"} and {"{{amount}}"} in the message and statements.
+            Use {"{{name}}"} for the awardee's name and {"{{placeholder}}"} for each variable in the heading, message and statements.
           </p>
         </div>
         <button type="button" onClick={onClose} className="text-caption font-semibold text-muted hover:text-primary">
@@ -106,21 +114,21 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label htmlFor="form-name" className={labelClass}>
-              Form name <span className="text-danger">*</span>
+              Template name <span className="text-danger">*</span>
             </label>
-            <input id="form-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="2026 Scholarship – Award Acceptance" className={FIELD} />
+            <input id="form-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="2026 Scholarship – Winner" className={FIELD} />
           </div>
           <div>
-            <label htmlFor="form-award" className={labelClass}>
-              Award name <span className="text-danger">*</span>
+            <label htmlFor="form-heading" className={labelClass}>
+              Heading
             </label>
-            <input id="form-award" value={draft.awardName} onChange={(e) => set({ awardName: e.target.value })} placeholder="2026 Still Our Children Scholarship" className={FIELD} />
+            <input id="form-heading" value={draft.heading} onChange={(e) => set({ heading: e.target.value })} placeholder="{{award}}" className={FIELD} />
           </div>
           <div>
-            <label htmlFor="form-amount" className={labelClass}>
-              Amount
+            <label htmlFor="form-subheading" className={labelClass}>
+              Subheading
             </label>
-            <input id="form-amount" value={draft.amount} onChange={(e) => set({ amount: e.target.value })} placeholder="$250 USD" className={FIELD} />
+            <input id="form-subheading" value={draft.subheading} onChange={(e) => set({ subheading: e.target.value })} placeholder="{{amount}}" className={FIELD} />
           </div>
         </div>
         <div>
@@ -130,37 +138,59 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
           <textarea id="form-message" rows={4} value={draft.message} onChange={(e) => set({ message: e.target.value })} className={cn(FIELD, "resize-y")} />
         </div>
 
-        {/* Titles */}
-        <div role="group" aria-label="Titles that get this form">
-          <div className={labelClass}>Given to titles</div>
-          <div className="flex flex-wrap gap-1.5">
-            {titles.map((t) => (
-              <button key={t.id} type="button" aria-pressed={draft.titleIds.includes(t.id)} onClick={() => toggleTitle(t.id)} className={toggleChipClass(draft.titleIds.includes(t.id))}>
-                {t.name}
-              </button>
+        {/* Variables */}
+        <div>
+          <div className={cn(labelClass, "mb-0.5")}>Variables</div>
+          <p className={HINT}>Filled in by you when you send the form (e.g. the amount: $500 for the winner, $250 for the runner-up). The awardee doesn't type these.</p>
+          <ul className="flex flex-col gap-2">
+            {draft.variables.map((v, i) => (
+              <li key={v.id} className="flex flex-col gap-2 rounded-card border p-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input aria-label={`Variable ${i + 1} label`} value={v.label} onChange={(e) => setVariableLabel(i, e.target.value)} placeholder="Label, e.g. Amount" className={cn(ROW_INPUT, "min-w-36 flex-1")} />
+                  <div className="flex items-center gap-0.5 text-caption text-muted">
+                    {"{{"}
+                    <input aria-label={`Variable ${i + 1} placeholder`} value={v.key} onChange={(e) => setVariable(i, { key: e.target.value })} placeholder="amount" className={cn(ROW_INPUT, "w-28 font-mono")} />
+                    {"}}"}
+                  </div>
+                  <select aria-label={`Variable ${i + 1} type`} value={v.type} onChange={(e) => setVariable(i, { type: e.target.value as FormVariableType })} className={ROW_INPUT}>
+                    {Object.entries(VARIABLE_TYPE_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold">
+                    <input type="checkbox" checked={v.required} onChange={(e) => setVariable(i, { required: e.target.checked })} className="size-3.5 accent-primary" />
+                    Required
+                  </label>
+                  <RowControls index={i} count={draft.variables.length} label={`variable ${i + 1}`} onMove={(d) => set({ variables: move(draft.variables, i, d) })} onRemove={() => set({ variables: draft.variables.filter((_, j) => j !== i) })} />
+                </div>
+                {v.type === "dropdown" && (
+                  <textarea
+                    aria-label={`Variable ${i + 1} options`}
+                    rows={2}
+                    value={v.options.join("\n")}
+                    onChange={(e) => setVariable(i, { options: e.target.value.split("\n") })}
+                    placeholder={"One option per line, e.g.\n$500 USD"}
+                    className={cn(ROW_INPUT, "w-full resize-y")}
+                  />
+                )}
+              </li>
             ))}
-          </div>
+          </ul>
+          <button type="button" onClick={() => set({ variables: [...draft.variables, blankVariable()] })} className={cn(SMALL, "mt-2 text-primary")}>
+            + Add variable
+          </button>
         </div>
 
         {/* Fields */}
         <div>
-          <div className={labelClass}>Fields</div>
+          <div className={cn(labelClass, "mb-0.5")}>Awardee fields</div>
+          <p className={HINT}>Text boxes the awardee fills in when they open the form, such as their full name or email address.</p>
           <ul className="flex flex-col gap-2">
             {draft.fields.map((f, i) => (
               <li key={f.id} className="flex flex-wrap items-center gap-2 rounded-card border p-2">
-                <input aria-label={`Field ${i + 1} label`} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} placeholder="Label, e.g. Mailing Address" className={cn(inputClass, "min-w-40 flex-1 py-1.5 text-caption")} />
-                <select aria-label={`Field ${i + 1} type`} value={f.type} onChange={(e) => setField(i, { type: e.target.value as FormFieldType })} className={cn(inputClass, "py-1.5 text-caption")}>
-                  {Object.entries(FIELD_TYPE_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <select aria-label={`Field ${i + 1} pre-fill`} value={f.prefill ?? ""} onChange={(e) => setField(i, { prefill: (e.target.value || undefined) as FormField["prefill"] })} className={cn(inputClass, "py-1.5 text-caption")}>
-                  <option value="">No pre-fill</option>
-                  <option value="name">Pre-fill name</option>
-                  <option value="email">Pre-fill email</option>
-                </select>
+                <input aria-label={`Field ${i + 1} label`} value={f.label} onChange={(e) => setField(i, { label: e.target.value })} placeholder="Label, e.g. Mailing Address" className={cn(ROW_INPUT, "min-w-40 flex-1")} />
                 <label className="flex items-center gap-1.5 text-xs font-semibold">
                   <input type="checkbox" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} className="size-3.5 accent-primary" />
                   Required
@@ -180,7 +210,7 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
           <ul className="flex flex-col gap-2">
             {draft.statements.map((s, i) => (
               <li key={s.id} className="flex flex-wrap items-start gap-2 rounded-card border p-2">
-                <textarea aria-label={`Statement ${i + 1}`} rows={2} value={s.text} onChange={(e) => setStatement(i, { text: e.target.value })} placeholder="You understand that…" className={cn(inputClass, "min-w-56 flex-1 resize-y py-1.5 text-caption")} />
+                <textarea aria-label={`Statement ${i + 1}`} rows={2} value={s.text} onChange={(e) => setStatement(i, { text: e.target.value })} placeholder="You understand that…" className={cn(ROW_INPUT, "min-w-56 flex-1 resize-y")} />
                 <label className="flex items-center gap-1.5 pt-1.5 text-xs font-semibold">
                   <input type="checkbox" checked={s.required} onChange={(e) => setStatement(i, { required: e.target.checked })} className="size-3.5 accent-primary" />
                   Required
@@ -204,9 +234,8 @@ export default function FormEditor({ form, titles, onSave, onClose }: FormEditor
 
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={saving} className={cn(primaryButtonClass, "text-caption")}>
-            {saving ? "Saving…" : "Save form"}
+            {saving ? "Saving…" : "Save template"}
           </button>
-          {form && <span className="text-xs text-muted">Currently version {form.version}</span>}
           {error && <span className="text-caption text-danger">{error}</span>}
         </div>
       </div>

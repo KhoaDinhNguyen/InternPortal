@@ -1,20 +1,28 @@
 import { useEffect, useState } from "react";
-import { PRIORITY_TASKS_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import { priorityTasksApi } from "../../lib/priorityTasksApi";
 import type { AuthError } from "../../lib/supabase.types";
 import type { PriorityTask, PriorityTaskInput } from "./types";
 
-/** The signed-in user's in-progress priority tasks; refreshes when an admin changes them */
+/**
+ * The signed-in user's in-progress priority tasks; refreshes when an admin changes them.
+ * `close` is for tasks the admin let the user close; it resolves to an error message, or null.
+ */
 export function useMyPriorityTasks() {
   const [tasks, setTasks] = useState<PriorityTask[]>([]);
 
   useEffect(() => {
     const load = () => priorityTasksApi.listMyTasks().then(({ data }) => setTasks(data));
     load();
-    return subscribe(PRIORITY_TASKS_KEY, load);
+    return subscribe("priorityTasks", load);
   }, []);
 
-  return tasks;
+  async function close(id: string): Promise<string | null> {
+    const { error } = await priorityTasksApi.closeMyTask(id);
+    return error ? error.message || "Could not close the task" : null;
+  }
+
+  return { tasks, close };
 }
 
 export interface AssignableUser {
@@ -42,7 +50,7 @@ export function usePriorityTasksAdmin() {
 
     load();
     priorityTasksApi.listAssignableUsers().then(({ data }) => setUsers(data));
-    return subscribe(PRIORITY_TASKS_KEY, load);
+    return subscribe("priorityTasks", load);
   }, []);
 
   const run = async (call: Promise<{ error: AuthError | null }>, fallback: string) => {

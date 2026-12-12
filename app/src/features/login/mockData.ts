@@ -2,6 +2,7 @@ import type { DemoAccount, MockUser, UserRole } from "./types";
 
 // Single source of truth for the mock backend: credentials, role, title and profile live together.
 // `role: null` means the account exists but hasn't been activated by an admin yet.
+// `mustChangePassword`: still on the admin-given password, so the first login asks for a new one.
 // Title ids come from `titles/mockData` SEED_TITLES; admins have no title or department.
 const INTERN_2027 = "title-intern-2027";
 const NS_ENGINEERING = "title-ns-engineering";
@@ -11,7 +12,7 @@ const SOC_2026 = "title-soc-2026";
 const profile = (name: string, phone: string) => ({ name, preferredName: name.split(" ")[0], phone });
 
 export const MOCK_USERS: MockUser[] = [
-  { id: "8f1c2a4e-0001", email: "new@portal.com", password: "new123", role: null, profile: null, titleId: null, department: "" },
+  { id: "8f1c2a4e-0001", email: "new@portal.com", password: "new123", role: null, profile: null, titleId: null, department: "", mustChangePassword: true },
   {
     id: "8f1c2a4e-0002",
     email: "admin@portal.com",
@@ -21,8 +22,8 @@ export const MOCK_USERS: MockUser[] = [
     titleId: null,
     department: "",
   },
-  // Intern-2027: Maya (profile not completed yet), Jamie (Intern Leader), Alex and Sam
-  { id: "8f1c2a4e-0003", email: "maya@portal.com", password: "maya123", role: "intern", profile: null, titleId: INTERN_2027, department: "Engineering" },
+  // Intern-2027: Maya (first login: profile and password not set yet), Jamie (Intern Leader), Alex and Sam
+  { id: "8f1c2a4e-0003", email: "maya@portal.com", password: "maya123", role: "intern", profile: null, titleId: INTERN_2027, department: "Engineering", mustChangePassword: true },
   {
     id: "8f1c2a4e-0005",
     email: "lead@portal.com",
@@ -50,8 +51,8 @@ export const MOCK_USERS: MockUser[] = [
     titleId: INTERN_2027,
     department: "Design",
   },
-  // NorthStar-Engineering: Priya (profile not completed yet), Nora and Omar
-  { id: "8f1c2a4e-0004", email: "priya@portal.com", password: "priya123", role: "northstar", profile: null, titleId: NS_ENGINEERING, department: "Platform" },
+  // NorthStar-Engineering: Priya (first login: profile and password not set yet), Nora and Omar
+  { id: "8f1c2a4e-0004", email: "priya@portal.com", password: "priya123", role: "northstar", profile: null, titleId: NS_ENGINEERING, department: "Platform", mustChangePassword: true },
   {
     id: "8f1c2a4e-0008",
     email: "nora@portal.com",
@@ -109,10 +110,10 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
 ];
 
 /**
- * Demo accounts show in development, and in a production build only when
- * `VITE_SHOW_DEMO_ACCOUNTS=true` is set (e.g. a demo deployment)
+ * The demo accounts don't exist in Supabase, so the chips only show when
+ * `VITE_SHOW_DEMO_ACCOUNTS=true` is set for a project where they were created
  */
-export const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
+export const SHOW_DEMO_ACCOUNTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Admin",

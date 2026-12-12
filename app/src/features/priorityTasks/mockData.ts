@@ -1,8 +1,9 @@
-import { SOC_FORM_ID } from "../forms/mockData";
+import { SOC_ASSIGNMENT_ID } from "../forms/mockData";
 import type { InternalPage, PriorityTask } from "./types";
 
-/** Portal pages a priority task can link to (award forms are added from the form list) */
+/** Portal pages a priority task can link to (forms sent to the user are added from the sent-form list) */
 export const INTERNAL_PAGES: InternalPage[] = [
+  { path: "/", label: "Dashboard" },
   { path: "/hours", label: "Hours Log" },
   { path: "/schedule", label: "Schedule" },
   { path: "/profile", label: "My Profile" },
@@ -11,6 +12,13 @@ export const INTERNAL_PAGES: InternalPage[] = [
   { path: "/organization", label: "Organization/Team" },
   { path: "/history", label: "Request History" },
 ];
+
+/** Given to every new account (except admins); the user closes it once they've taken the tour */
+export const QUICK_TOUR_TASK = {
+  title: "Click the Quick tour button",
+  description: "Click Quick tour at the top of the page for a one-minute look around the portal, then close this task.",
+  userCanClose: true,
+} as const;
 
 /** Most priority tasks shown per page on the admin tab */
 export const PRIORITY_PAGE_SIZE = 5;
@@ -27,7 +35,7 @@ export const SEED_PRIORITY_TASKS: PriorityTask[] = [
     id: "seed-priority-award",
     title: "Complete your 2026 Still Our Children award form",
     description: "Congratulations on your award! Fill in and sign the acceptance form so we can send your scholarship.",
-    link: { kind: "internal", target: `/forms/${SOC_FORM_ID}` },
+    link: { kind: "internal", target: `/forms/${SOC_ASSIGNMENT_ID}` },
     userId: "8f1c2a4e-0012",
     userName: "Taylor Brooks",
     userEmail: "taylor@portal.com",

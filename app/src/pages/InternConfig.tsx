@@ -10,7 +10,7 @@ import RequirementsForm from "../features/internConfig/components/RequirementsFo
 import { useInternConfig } from "../features/internConfig/hooks";
 import type { InternRequirementsPatch } from "../features/internConfig/types";
 import { describeRequirementsPatch } from "../features/internConfig/utils";
-import { formatPeriod } from "../features/hoursLog/utils";
+import { formatHours, formatPeriod } from "../features/hoursLog/utils";
 import { ROLE_BADGE_CLASSES, ROLE_LABELS } from "../features/login/mockData";
 
 const CELL = "px-5 py-3";
@@ -22,6 +22,7 @@ const CHECKBOX = "size-4 cursor-pointer accent-primary";
  *   filterable by name (or email, for people without a profile yet)
  * - Tick one or more people, then set their weekly hours, whole-internship hours
  *   and internship start / end dates (they can only log hours between those dates)
+ * - Each person's reserved hours, read only (they earn and use them on their Hours Log)
  */
 export default function InternConfigPage() {
   const { interns, loading, error, updateInterns } = useInternConfig();
@@ -134,6 +135,11 @@ export default function InternConfigPage() {
                   <th className={tableHeadClass}>Internship dates</th>
                   <th className={cn(tableHeadClass, "text-right")}>Weekly hours</th>
                   <th className={cn(tableHeadClass, "text-right")}>Internship hours</th>
+                  <th className={cn(tableHeadClass, "text-right")}>
+                    <abbr title="Approved hours over the weekly requirement that the person can use to fill a short week. Read only." className="no-underline">
+                      Reserved
+                    </abbr>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider text-caption">
@@ -183,6 +189,9 @@ export default function InternConfigPage() {
                       <td className={cn(CELL, "text-right font-bold whitespace-nowrap text-primary")}>{intern.weeklyHours}h</td>
                       <td className={cn(CELL, "text-right font-bold whitespace-nowrap text-primary")}>
                         {intern.internshipHours}h
+                      </td>
+                      <td className={cn(CELL, "text-right whitespace-nowrap", intern.reservedHours > 0 ? "font-semibold text-secondary" : "text-subtle")}>
+                        {formatHours(intern.reservedHours)}
                       </td>
                     </tr>
                   );

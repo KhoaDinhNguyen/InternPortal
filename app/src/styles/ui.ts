@@ -11,7 +11,7 @@ export const widePageClass = "flex w-full max-w-320 flex-col gap-5";
 
 /** Text input / select / textarea; a soft blue ring while focused */
 export const inputClass =
-  "rounded-lg border bg-white px-3 py-2 text-sm outline-none transition-colors placeholder:text-subtle focus:border-primary focus:ring-2 focus:ring-primary/15 aria-invalid:border-danger";
+  "rounded-lg border bg-surface px-3 py-2 text-sm outline-none transition-colors placeholder:text-subtle focus:border-primary focus:ring-2 focus:ring-primary/15 aria-invalid:border-danger";
 
 /** Field label above an input (sentence case: "Start date", not "START DATE") */
 export const labelClass = "mb-1.5 block text-caption font-semibold";
@@ -42,13 +42,13 @@ export function toggleChipClass(active: boolean) {
 /** 40px-tall field wrapper for the date / time pickers; blue border while open */
 export function pickerFieldClass(open: boolean) {
   return cn(
-    "flex h-10 items-center overflow-hidden rounded-lg border bg-white transition-colors",
+    "flex h-10 items-center overflow-hidden rounded-lg border bg-surface transition-colors",
     open && "border-primary",
   );
 }
 
 /** White bordered section used on the Admin and Request History pages */
-export const sectionCardClass = "overflow-hidden rounded-card border bg-white";
+export const sectionCardClass = "overflow-hidden rounded-card border bg-surface";
 
 /** Table header cell, sentence case */
 export const tableHeadClass = "border-b px-5 py-2.5 text-left text-xs font-semibold text-muted";

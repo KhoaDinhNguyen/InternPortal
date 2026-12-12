@@ -14,7 +14,7 @@ export default function HoursPage() {
     <div className={narrowPageClass}>
       {/* The widget picks its first week from the internship dates, so wait for them */}
       {hours.loading ? (
-        <SkeletonRows rows={5} label="Loading hours" className="rounded-card border bg-white" />
+        <SkeletonRows rows={5} label="Loading hours" className="rounded-card border bg-surface" />
       ) : (
         <HoursLogWidget hoursStore={hours} />
       )}

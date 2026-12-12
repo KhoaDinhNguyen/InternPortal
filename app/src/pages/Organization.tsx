@@ -2,10 +2,11 @@ import { useNavigate, useSearchParams } from "react-router";
 import PageHeader from "@components/PageHeader";
 import SkeletonRows from "@components/Skeleton";
 import { narrowPageClass } from "@styles/ui";
+import AdminsList from "../features/organization/components/AdminsList";
 import MemberProfileModal from "../features/organization/components/MemberProfileModal";
 import OrganizationWidget from "../features/organization/components/OrganizationWidget";
 import TitlePicker from "../features/organization/components/TitlePicker";
-import { useTeam, useTitlePicker } from "../features/organization/hooks";
+import { useAdmins, useTeam, useTitlePicker } from "../features/organization/hooks";
 import { useAuth } from "../features/login/useAuth";
 import type { TitleMember } from "../features/titles/types";
 import { usePortal } from "../layouts/usePortal";
@@ -14,6 +15,7 @@ import { usePortal } from "../layouts/usePortal";
  * Organization/Team page.
  * - Everyone but admins: the people who share your title, plus the title's group chat.
  * - Admins: a title dropdown, and the members of the chosen title.
+ * - Everyone: the admins below the team, with a button to message each of them.
  * "Profile" opens a member's profile (kept in `?profile=<id>`, so search can link to it);
  * "Message" opens a DM.
  */
@@ -23,6 +25,7 @@ export default function OrganizationPage() {
   const { dms } = usePortal();
   const picker = useTitlePicker(isAdmin);
   const { team, loading } = useTeam(picker.titleId);
+  const admins = useAdmins();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const viewing = team.members.find((m) => m.id === params.get("profile")) ?? null;
@@ -57,7 +60,7 @@ export default function OrganizationPage() {
         actions={isAdmin && picker.titleId && <TitlePicker titles={picker.titles} value={picker.titleId} onChange={picker.pick} />}
       />
       {loading || picker.loading ? (
-        <SkeletonRows rows={4} avatar label="Loading team" className="rounded-card border bg-white" />
+        <SkeletonRows rows={4} avatar label="Loading team" className="rounded-card border bg-surface" />
       ) : (
         <OrganizationWidget
           team={team}
@@ -67,6 +70,8 @@ export default function OrganizationPage() {
           onOpenGroupChat={openGroupChat}
         />
       )}
+
+      <AdminsList admins={admins.admins} loading={admins.loading} onMessage={message} />
 
       {viewing && <MemberProfileModal member={viewing} onClose={() => setProfile(null)} onMessage={message} />}
     </div>

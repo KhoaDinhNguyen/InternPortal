@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { availabilityApi } from "../../lib/availabilityApi";
-import { AVAILABILITY_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import type { AuthError } from "../../lib/supabase.types";
 import { DEFAULT_RANGE, WORKDAYS } from "./mockData";
 import type { Availability, OverrideInput, PersonAvailability, SchedulePreset, TimeRange, WeekSchedule } from "./types";
@@ -23,7 +23,7 @@ export function useMyAvailability() {
 
     load();
     // Saving on the page updates the dashboard widget too, also in another tab
-    return subscribe(AVAILABILITY_KEY, load);
+    return subscribe("availability", load);
   }, []);
 
   const run = async (call: Promise<{ error: AuthError | null }>, fallback: string) => {
@@ -53,7 +53,7 @@ export function useTeamAvailability() {
       });
 
     load();
-    return subscribe(AVAILABILITY_KEY, load);
+    return subscribe("availability", load);
   }, []);
 
   return { people, loading };

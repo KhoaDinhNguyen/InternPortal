@@ -13,7 +13,7 @@ export default function DemoAccounts({ onPick }: { onPick: (account: DemoAccount
             type="button"
             onClick={() => onPick(a)}
             title={`Fills in ${a.email}`}
-            className="rounded-full border bg-white px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-primary hover:bg-primary-light hover:text-primary">
+            className="rounded-full border bg-surface px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-primary hover:bg-primary-light hover:text-primary">
             {a.label}
           </button>
         ))}

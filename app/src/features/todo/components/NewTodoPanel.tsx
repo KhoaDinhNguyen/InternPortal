@@ -4,11 +4,14 @@ import Avatar from "@icons/Avatar";
 import { cn } from "@lib/cn";
 import { inputClass, primaryButtonClass } from "@styles/ui";
 
-import { authUser, TEAM_MEMBERS } from "../mockData";
 import type { AssignMode, Todo } from "../types";
 
 interface NewTaskPanelProps {
   addTodo: (todo: Omit<Todo, "id">) => void;
+  /** The signed-in user's name */
+  authUser: string;
+  /** Everyone a task can be delegated to */
+  people: { id: string; name: string }[];
 }
 
 /** Ring colour, and fill when selected, for each priority dot */
@@ -24,18 +27,16 @@ const PRIORITY_CLASSES = {
  * - text input (task's description)
  * - priority button
  * - team member's dropdown selection (when delegate task to someone else)
- * - assignee input (custom assignee)
  */
-export default function NewTodoPanel({ addTodo }: NewTaskPanelProps) {
+export default function NewTodoPanel({ addTodo, authUser, people }: NewTaskPanelProps) {
   // prettier-ignore
   const {
     text, setText,
     priority, setPriority,
     assignMode, setAssignMode,
     delegateTo, setDelegateTo,
-    customDelegate, setCustomDelegate ,
     buildTodo, reset
-  } = useNewTodoForm(authUser);
+  } = useNewTodoForm(authUser, people);
 
   function post() {
     const newTodo = buildTodo();
@@ -56,7 +57,7 @@ export default function NewTodoPanel({ addTodo }: NewTaskPanelProps) {
             onClick={() => setAssignMode(mode)}
             className={cn(
               "flex items-center gap-1.5 rounded-md border px-3.5 py-1 text-sm font-semibold transition-colors",
-              assignMode === mode ? "border-primary bg-primary text-white" : "bg-white hover:bg-hover",
+              assignMode === mode ? "border-primary bg-primary text-white" : "bg-surface hover:bg-hover",
             )}>
             {mode === "self" ? (
               <>
@@ -75,21 +76,12 @@ export default function NewTodoPanel({ addTodo }: NewTaskPanelProps) {
         <div className="mb-2 flex flex-col gap-1.5">
           <select value={delegateTo} onChange={(e) => setDelegateTo(e.target.value)} className={cn(inputClass, "w-full")}>
             <option value="">Select a team member…</option>
-            {TEAM_MEMBERS.filter((m) => m !== authUser).map((m) => (
-              <option key={m} value={m}>
-                {m}
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
               </option>
             ))}
-            <option value="__custom__">+ Enter a name…</option>
           </select>
-          {delegateTo === "__custom__" && (
-            <input
-              value={customDelegate}
-              onChange={(e) => setCustomDelegate(e.target.value)}
-              placeholder="Enter their name"
-              className={cn(inputClass, "w-full")}
-            />
-          )}
         </div>
       )}
 

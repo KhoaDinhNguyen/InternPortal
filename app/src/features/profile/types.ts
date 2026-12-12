@@ -1,5 +1,8 @@
-/** The three tabs of the profile form */
+/** The parts of the profile that share one draft and one save (and, for non-admins, one approval request) */
 export type ProfileTab = "basic" | "background" | "payment";
+
+/** Every section in the profile page's side nav: the three profile parts, then Forms and Security */
+export type ProfileSection = ProfileTab | "forms" | "security";
 
 /**
  * A start / end pair from `<input type="month">` ("YYYY-MM").
@@ -31,17 +34,43 @@ export interface Job extends Duration {
 export type PaymentMethod = "zelle" | "bank";
 export type BankAccountType = "checking" | "savings";
 
-/** How the user wants to be paid: Zelle (tag and / or phone) or a bank account */
-export type PaymentInfo =
-  | { method: "zelle"; zelleTag: string; zellePhone: string }
-  | {
-      method: "bank";
-      bankName: string;
-      accountHolder: string;
-      routingNumber: string;
-      accountNumber: string;
-      accountType: BankAccountType;
-    };
+export interface ZellePayment {
+  method: "zelle";
+  zelleTag: string;
+  zellePhone: string;
+}
+
+/** Bank fields every save and read share; the account number itself is handled apart (see below) */
+interface BankFields {
+  method: "bank";
+  bankName: string;
+  accountHolder: string;
+  routingNumber: string;
+  accountType: BankAccountType;
+}
+
+/**
+ * How the user gets paid, as the app reads it: Zelle (tag and / or phone) or a bank account.
+ * The full account number is stored encrypted and never comes back here, only its last 4
+ * digits; admins see the rest with "Reveal" (`paymentsApi.revealAccountNumber`, logged).
+ */
+export type PaymentInfo = ZellePayment | (BankFields & { accountLast4: string });
+
+/**
+ * What a save sends. A bank account carries `accountNumber` only when the user typed a new
+ * one; without it the number already on file is kept.
+ */
+export type PaymentInput = ZellePayment | (BankFields & { accountNumber?: string });
+
+/** One admin "Reveal" of someone's full account number (the audit log) */
+export interface PaymentAccessEntry {
+  id: string;
+  /** The admin who revealed it */
+  viewerId: string;
+  /** Whose account number it was */
+  userId: string;
+  viewedAt: string;
+}
 
 /**
  * Editable payment fields while the form is open. Every field is kept so switching
@@ -55,7 +84,10 @@ export interface PaymentDraft {
   bankName: string;
   accountHolder: string;
   routingNumber: string;
+  /** A new account number being typed; empty keeps the one on file */
   accountNumber: string;
+  /** Last 4 digits of the account number on file ("" when there is none) */
+  accountLast4: string;
   accountType: BankAccountType;
 }
 
@@ -93,3 +125,20 @@ export type ProfileErrors = Partial<Record<ProfileErrorKey, string>>;
 
 /** Changes one part of the draft and clears the errors listed in `clears` */
 export type UpdateDraft = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K], clears?: ProfileErrorKey | ProfileErrorKey[]) => void;
+
+/** New password + confirmation (first-login setup and the Security section) */
+export interface PasswordDraft {
+  password: string;
+  confirmPassword: string;
+}
+
+export type PasswordErrors = Partial<Record<keyof PasswordDraft | "form", string>>;
+
+/** The first-login setup form: basic info and a new password */
+export interface OnboardingDraft extends PasswordDraft {
+  name: string;
+  preferredName: string;
+  phone: string;
+}
+
+export type OnboardingErrors = Partial<Record<keyof OnboardingDraft | "form", string>>;

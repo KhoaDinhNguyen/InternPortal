@@ -1,5 +1,5 @@
 import type { InternshipPeriod } from "../internConfig/types";
-import type { HourEntry } from "./types";
+import type { HourEntry, ReserveSummary, ReserveUse } from "./types";
 
 /** `YYYY-MM-DD` key used to match entries to days */
 export function dateKey(date: Date) {
@@ -89,4 +89,50 @@ export function loggedEntries(entries: HourEntry[]) {
 /** Rounds away float noise, e.g. 0.1 + 0.2 → 0.3 */
 export function formatHours(hours: number) {
   return `${Math.round(hours * 100) / 100}h`;
+}
+
+/** Rounds to 2 decimals so sums of quarter hours don't drift (0.1 + 0.2 → 0.3) */
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Monday (`YYYY-MM-DD`) of the week a date key falls in */
+export function weekStartOf(date: string) {
+  return getWeekDates(new Date(date + "T12:00:00"))[0];
+}
+
+/** Adds up hours per week, keyed by each week's Monday */
+function hoursByWeek(items: { date: string; hours: number }[]) {
+  const totals: Record<string, number> = {};
+  for (const { date, hours } of items) {
+    const week = weekStartOf(date);
+    totals[week] = round2((totals[week] ?? 0) + hours);
+  }
+  return totals;
+}
+
+/**
+ * The reserve, from approved hours inside the internship (`counted`) and what has been used:
+ * - Each week earns whatever its approved + reserved hours exceed the weekly requirement by.
+ *   Counting the reserved hours too means that if a filled week later gets more hours
+ *   approved, the reserved hours it no longer needs flow back into the reserve.
+ * - The balance is everything earned minus everything used (never below 0, e.g. after an
+ *   admin raises the weekly requirement).
+ * No weekly requirement (0) means there is nothing to go over, so nothing is reserved.
+ */
+export function reserveSummary(counted: HourEntry[], uses: ReserveUse[], weeklyHours: number): ReserveSummary {
+  const approvedByWeek = hoursByWeek(counted);
+  const usedByWeek = hoursByWeek(uses.map((u) => ({ date: u.weekStart, hours: u.hours })));
+  const weeks = new Set([...Object.keys(approvedByWeek), ...Object.keys(usedByWeek)]);
+
+  let earned = 0;
+  if (weeklyHours > 0) {
+    for (const week of weeks) earned += Math.max(0, (approvedByWeek[week] ?? 0) + (usedByWeek[week] ?? 0) - weeklyHours);
+  }
+  const used = uses.reduce((s, u) => s + u.hours, 0);
+
+  return { balance: Math.max(0, round2(earned - used)), earned: round2(earned), used: round2(used), usedByWeek };
+}
+
+/** How many reserved hours a week can take: what it is short of the requirement, up to the balance */
+export function reserveFillable(weekApproved: number, weekReserved: number, weeklyHours: number, balance: number) {
+  return round2(Math.max(0, Math.min(balance, weeklyHours - weekApproved - weekReserved)));
 }

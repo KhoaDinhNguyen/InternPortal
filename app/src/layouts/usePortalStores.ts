@@ -1,22 +1,16 @@
 import { useAnnouncements } from "../features/announcements/hooks";
 import type { Announcement } from "../features/announcements/types";
 import { useCalendarEvents } from "../features/calendar/hooks";
-import { CALENDAR_EVENTS } from "../features/calendar/mockData";
 import { useDmConversations } from "../features/dms/hooks/useConversation";
-import { useTitleGroupChats } from "../features/dms/hooks/useTitleGroupChats";
 import { useAuth } from "../features/login/useAuth";
-import { DM_USERS, INITIAL_DMS, ME_ID } from "../features/dms/mockData";
 import { useHoursEntries } from "../features/hoursLog/hooks";
 import { useDocs } from "../features/quickDocs/hooks";
-import { QUICK_DOCS } from "../features/quickDocs/mockData";
 import { useQuickLinks } from "../features/quickLinks/hooks";
-import { QUICK_LINKS } from "../features/quickLinks/mockData";
-import { useNotifications } from "../features/requests/hooks";
+import { useNotifications, usePendingRequestCount } from "../features/requests/hooks";
 import { useScheduledEvents } from "../features/schedule/hooks";
 import { toCalendarEvents } from "../features/schedule/utils";
 import { useTickets } from "../features/tickets/hooks";
 import { useTodos } from "../features/todo/hooks";
-import { INITIAL_TODOS } from "../features/todo/mockData";
 import { ticketTodos } from "../features/todo/utils";
 import type { NotificationKind } from "../features/requests/types";
 
@@ -31,17 +25,20 @@ const NOTICE_TAGS: Record<NotificationKind, string> = {
   ticketResolved: "Resolved",
   hoursPending: "Hours Approval",
   formSubmitted: "Award Form",
+  formAssigned: "Award Form",
   event: "Event",
   meeting: "Meeting",
   eventCancelled: "Cancelled",
+  paymentChanged: "Security",
 };
 
 /** Where a notice's button leads, for kinds the user can act on */
 const NOTICE_ACTIONS: Partial<Record<NotificationKind, { label: string; to: string }>> = {
   hoursPending: { label: "Review in Request History", to: "/history" },
   formSubmitted: { label: "Review in Request History", to: "/history" },
-  event: { label: "View in Schedule", to: "/schedule" },
+  event: { label: "View events", to: "/events" },
   meeting: { label: "View in Schedule", to: "/schedule" },
+  paymentChanged: { label: "Review payment", to: "/profile?section=payment" },
 };
 
 /**
@@ -65,30 +62,29 @@ export function usePortalStores() {
     date: new Date(n.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
     tag: NOTICE_TAGS[n.kind],
     pinned: true,
-    action: NOTICE_ACTIONS[n.kind],
+    action: n.link ?? NOTICE_ACTIONS[n.kind],
   }));
 
   const { user } = useAuth();
+  const signedIn = !!user;
+  const myName = user ? user.profile?.name || user.email : null;
   const announcements = useAnnouncements(notices, dismiss);
   const tickets = useTickets();
   // Claimed and assigned tickets show up on the Team To-Do list until they're resolved
-  const todos = useTodos(INITIAL_TODOS, ticketTodos(tickets.tickets, user?.id ?? ""));
+  const todos = useTodos(myName, ticketTodos(tickets.tickets, user?.id ?? "", myName ?? ""));
   // Events and meetings from the Schedule page appear on the calendar of everyone invited
   const schedule = useScheduledEvents();
-  const calendar = useCalendarEvents(CALENDAR_EVENTS, toCalendarEvents(schedule.events));
-  const docs = useDocs(QUICK_DOCS);
-  const quickLinks = useQuickLinks(QUICK_LINKS);
+  const calendar = useCalendarEvents(signedIn, toCalendarEvents(schedule.events));
+  const docs = useDocs(signedIn);
+  const quickLinks = useQuickLinks(signedIn);
   const hours = useHoursEntries();
-  // The Messages page opens on the first conversation, like the design
-  const dms = useDmConversations(ME_ID, INITIAL_DMS, INITIAL_DMS[0]?.id ?? null);
-  // The group chat of the signed-in user's title joins the conversation list
-  useTitleGroupChats(
-    dms.mergeConversations,
-    { id: ME_ID, displayName: user?.profile?.name || DM_USERS[ME_ID]?.displayName || "You" },
-    user?.id,
-  );
+  // Direct chats and the title's group chat; the Messages page opens on the most recent one
+  const dms = useDmConversations(user?.id ?? null);
 
-  return { announcements, todos, calendar, docs, quickLinks, hours, dms, tickets };
+  // Request History badge
+  const pendingRequests = usePendingRequestCount();
+
+  return { announcements, todos, calendar, docs, quickLinks, hours, dms, tickets, pendingRequests };
 }
 
 export type PortalStores = ReturnType<typeof usePortalStores>;

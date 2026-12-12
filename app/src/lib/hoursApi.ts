@@ -1,74 +1,80 @@
-import type { AuthError } from "./supabase.types";
-import type { HourEntry, HourLog } from "../features/hoursLog/types";
+import type { HourEntry, HourLog, ReserveUse } from "../features/hoursLog/types";
 import { logsHours } from "../features/login/utils";
-import type { HoursLogRequest } from "../features/requests/types";
 import { MAX_HOURS_PER_LOG } from "../features/hoursLog/mockData";
-import { formatPeriod, isDateKey, isInPeriod } from "../features/hoursLog/utils";
-import { requirementsFor } from "./internConfigApi";
-import { displayName, readRequests, refreshHoursDigest, writeRequests } from "./requestsApi";
-import { delay, readSession, readUsers } from "./supabase";
+import { isDateKey } from "../features/hoursLog/utils";
+import { NOT_SIGNED_IN, dbError, fail, myId, type Result } from "./db";
+import { loadPeople } from "./directory";
+import { toHourEntry, toReserveUse } from "./hoursReserve";
+import { changed } from "./live";
+import { supabaseClient } from "./supabaseClient";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
-
-const toEntry = ({ id, status, adminNote, log }: HoursLogRequest): HourEntry => ({ ...log, id, status, adminNote });
+/** The signed-in user's id when their role logs hours, or the reason it doesn't */
+async function hoursUser(): Promise<{ id: string } | { error: NonNullable<Result<null>["error"]> }> {
+  const meId = await myId();
+  if (!meId) return { error: NOT_SIGNED_IN };
+  const people = await loadPeople();
+  if (!logsHours(people.get(meId)?.role)) return { error: fail("Only interns and NorthStar log hours", 403) };
+  return { id: meId };
+}
 
 /** The signed-in intern's / NorthStar's logged hours, every status, oldest first */
 async function listMyHours(): Promise<Result<HourEntry[]>> {
-  await delay(200);
-
-  const me = readSession()?.user;
-  if (!me) return { data: [], error: fail("Not signed in", 401) };
-  if (!logsHours(me.role)) return { data: [], error: fail("Only interns and NorthStar log hours", 403) };
-
-  const mine = readRequests().filter((r): r is HoursLogRequest => r.type === "hours" && r.userId === me.id);
-  return { data: mine.map(toEntry), error: null };
+  const me = await hoursUser();
+  if ("error" in me) return { data: [], error: me.error };
+  const { data, error } = await supabaseClient
+    .from("requests")
+    .select("*")
+    .eq("user_id", me.id)
+    .eq("type", "hours")
+    .order("submitted_at");
+  if (error) return { data: [], error: dbError(error) };
+  return { data: (data ?? []).map(toHourEntry), error: null };
 }
 
 /**
- * Logs hours as an hour-log request. It stays pending (and doesn't count toward
- * the requirements) until an admin approves it in Request History; the admins'
- * "waiting for approval" notice is updated. Only interns and NorthStar can log hours.
- *
- * Only days inside the intern's internship (set on Hours Log Configuration) can be logged.
+ * Logs hours as an hour-log request. It stays pending (and doesn't count) until an admin
+ * approves it in Request History. The server checks the internship dates and tells the admins.
  */
 async function logHours(input: HourLog): Promise<Result<HourEntry | null>> {
-  await delay(300);
-
-  const session = readSession();
-  const me = session && readUsers().find((u) => u.id === session.user.id);
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-  if (!logsHours(me.role)) return { data: null, error: fail("Only interns and NorthStar log hours", 403) };
-
   const description = input.description.trim();
   const project = input.project.trim();
-  if (!description) return { data: null, error: fail("Describe what you worked on", 400) };
-  if (!project) return { data: null, error: fail("Pick a project", 400) };
+  if (!description) return { data: null, error: fail("Describe what you worked on") };
+  if (!project) return { data: null, error: fail("Pick a project") };
   if (!Number.isFinite(input.hours) || input.hours <= 0 || input.hours > MAX_HOURS_PER_LOG) {
-    return { data: null, error: fail(`Hours must be more than 0 and at most ${MAX_HOURS_PER_LOG}`, 400) };
+    return { data: null, error: fail(`Hours must be more than 0 and at most ${MAX_HOURS_PER_LOG}`) };
   }
-  if (!isDateKey(input.date)) return { data: null, error: fail("Pick a valid day", 400) };
+  if (!isDateKey(input.date)) return { data: null, error: fail("Pick a valid day") };
 
-  const period = requirementsFor(me.id);
-  if (!isInPeriod(input.date, period)) {
-    return { data: null, error: fail(`Hours can only be logged during your internship (${formatPeriod(period)})`, 400) };
-  }
-
-  const request: HoursLogRequest = {
-    id: crypto.randomUUID(),
-    type: "hours",
-    userId: me.id,
-    userEmail: me.email,
-    userName: displayName(me),
-    submittedAt: new Date().toISOString(),
-    status: "pending",
-    log: { date: input.date, project, description, hours: input.hours },
-  };
-  writeRequests([...readRequests(), request]);
-
-  refreshHoursDigest(true);
-
-  return { data: toEntry(request), error: null };
+  const { data, error } = await supabaseClient.rpc("log_hours", {
+    p_date: input.date,
+    p_project: project,
+    p_description: description,
+    p_hours: input.hours,
+  });
+  if (error || !data) return { data: null, error: dbError(error) ?? fail("Could not log hours") };
+  changed("requests");
+  return { data: toHourEntry(data), error: null };
 }
 
-export const hoursApi = { listMyHours, logHours };
+/** The signed-in user's reserved-hours uses, oldest first */
+async function listMyReserveUses(): Promise<Result<ReserveUse[]>> {
+  const me = await hoursUser();
+  if ("error" in me) return { data: [], error: me.error };
+  const { data, error } = await supabaseClient.from("reserve_uses").select("*").eq("user_id", me.id).order("used_at");
+  if (error) return { data: [], error: dbError(error) };
+  return { data: (data ?? []).map(toReserveUse), error: null };
+}
+
+/**
+ * Tops up one week from the signed-in user's reserve: as many hours as the week is short,
+ * up to the balance. No approval: the reserved hours were approved when they were logged.
+ */
+async function applyReserve(weekStart: string): Promise<Result<ReserveUse | null>> {
+  if (!isDateKey(weekStart)) return { data: null, error: fail("Pick a valid week") };
+  const { data, error } = await supabaseClient.rpc("apply_reserve", { p_week_start: weekStart });
+  if (error || !data) return { data: null, error: dbError(error) ?? fail("Could not use reserved hours") };
+  changed("reserve");
+  return { data: toReserveUse(data), error: null };
+}
+
+export const hoursApi = { listMyHours, logHours, listMyReserveUses, applyReserve };

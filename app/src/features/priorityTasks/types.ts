@@ -4,7 +4,7 @@ export type PriorityStatus = "in_progress" | "closed" | "dismissed";
 /** Where a priority task's button leads: a portal page (e.g. a form) or an outside URL (e.g. a Google Form) */
 export interface PriorityLink {
   kind: "internal" | "external";
-  /** A portal path such as "/forms/form-soc-2026", or a full http(s) URL */
+  /** A portal path such as "/forms/assign-soc-2026-taylor" (a sent award form), or a full http(s) URL */
   target: string;
 }
 
@@ -18,6 +18,8 @@ export interface PriorityTask {
   userName: string;
   userEmail: string;
   status: PriorityStatus;
+  /** The user can close it from their dashboard (e.g. "Click the Quick tour button"); otherwise only an admin can */
+  userCanClose?: boolean;
   createdAt: string;
   createdByName: string;
   updatedAt?: string;
@@ -32,6 +34,8 @@ export interface PriorityTaskInput {
   userId: string;
   description?: string;
   link?: PriorityLink;
+  /** Let the user close the task themselves */
+  userCanClose?: boolean;
 }
 
 /** A portal page a priority task can link to */
