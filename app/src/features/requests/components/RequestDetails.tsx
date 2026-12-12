@@ -6,7 +6,7 @@ import { changedFields } from "../utils";
  * "Additional Information" cell of Request History:
  * - Hours log: project, hours and day worked, then what the intern worked on
  * - Profile: each changed field as old → new
- * - Award form: form name and version, then every answer, statement and the signature
+ * - Award form: form name, then the admin's variable values, every answer, statement and the signature
  */
 export default function RequestDetails({ request }: { request: PortalRequest }) {
   if (request.type === "form") return <FormDetails request={request} />;
@@ -48,7 +48,7 @@ function FormDetails({ request }: { request: AwardFormRequest }) {
   return (
     <div className="min-w-56">
       <div className="font-semibold">
-        {form.formName} · v{form.version}
+        {form.formName}
       </div>
       <div className="mt-0.5 text-xs text-muted">
         Signed "{form.signature}" on {shortDate(form.signedOn)} · {accepted} of {form.statements.length} statements agreed
@@ -56,6 +56,12 @@ function FormDetails({ request }: { request: AwardFormRequest }) {
       <details className="mt-1.5">
         <summary className="cursor-pointer text-xs font-semibold text-primary">View answers</summary>
         <dl className="mt-1.5 flex flex-col gap-1 text-xs">
+          {(form.variables ?? []).map((v) => (
+            <div key={`var-${v.label}`}>
+              <dt className="font-semibold">{v.label}</dt>
+              <dd className="text-muted">{v.value || "—"}</dd>
+            </div>
+          ))}
           {form.fields.map((f) => (
             <div key={f.label}>
               <dt className="font-semibold">{f.label}</dt>

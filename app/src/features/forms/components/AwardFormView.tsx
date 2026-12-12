@@ -2,38 +2,36 @@ import { useState } from "react";
 import { cn } from "@lib/cn";
 import { inputClass, labelClass, primaryButtonClass, sectionCardClass } from "@styles/ui";
 import type { FormForMe } from "../../../lib/formsApi";
-import { formatDate } from "../../requests/utils";
 import { longDate } from "../../hoursLog/utils";
 import { TODAY } from "../../hoursLog/mockData";
-import type { FormAnswers, FormField } from "../types";
+import type { FormAnswers } from "../types";
 import { answersErrors, fillPlaceholders } from "../utils";
+import SubmittedFormView from "./SubmittedFormView";
 
 interface AwardFormViewProps {
   data: FormForMe;
-  /** Used for {{name}} and the "name" pre-fill */
+  /** The awardee's name: used for {{name}} and the signature hint */
   name: string;
-  email: string;
   /** Resolves to an error message, or null once sent */
   onSubmit: (answers: FormAnswers) => Promise<string | null>;
 }
 
 const FIELD = cn(inputClass, "w-full");
-const INPUT_TYPE: Record<FormField["type"], string> = { text: "text", address: "text", date: "date", phone: "tel", email: "email" };
 
 /**
  * An award form as the awardee sees it: congratulations header, fields, statements to
  * tick (optional ones marked), and a typed signature with today's date.
- * - Pending / approved submission: shows its status instead of the form
+ * - Pending / approved submission: shows what was submitted, read-only, with the signature
  * - Rejected: shows the admin's note above the form so it can be fixed and resent
- * - Admin preview: everything is shown but can't be sent
+ * - Admin preview: everything is shown but can't be sent (a template shows each variable as [Its label])
  */
-export default function AwardFormView({ data, name, email, onSubmit }: AwardFormViewProps) {
-  const { form, preview, submission } = data;
-  const fill = (text: string) => fillPlaceholders(text, form, name);
+export default function AwardFormView({ data, name, onSubmit }: AwardFormViewProps) {
+  const { form, values: variableValues, preview, submission, recipient } = data;
+  const fill = (text: string) => fillPlaceholders(text, variableValues, name);
+  const heading = fill(form.heading) || form.name;
+  const subheading = fill(form.subheading);
 
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(form.fields.map((f) => [f.id, f.prefill === "name" ? name : f.prefill === "email" ? email : ""])),
-  );
+  const [values, setValues] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
   const [signature, setSignature] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
@@ -60,25 +58,20 @@ export default function AwardFormView({ data, name, email, onSubmit }: AwardForm
     <div className={sectionCardClass}>
       <div className="border-b bg-primary-light px-6 py-5 text-center">
         <div className="text-sm font-bold text-primary">Lalaforever Inc.</div>
-        <h1 className="mt-1 text-lg font-extrabold">{form.awardName}</h1>
-        {form.amount && <div className="text-sm font-semibold text-secondary">{form.amount}</div>}
+        <h1 className="mt-1 text-lg font-extrabold">{heading}</h1>
+        {subheading && <div className="text-sm font-semibold text-secondary">{subheading}</div>}
       </div>
 
       {preview && (
         <p role="note" className="border-b bg-amber-50 px-6 py-2.5 text-caption text-amber-800">
-          Preview (version {form.version}) — this is what awardees see. Admins can't submit it.
+          {recipient
+            ? `Preview of the form sent to ${recipient.name}. Admins can't submit it.`
+            : "Template preview. Variables show as [their label] until you send the form. Admins can't submit it."}
         </p>
       )}
 
       {locked ? (
-        <div role="status" className="px-6 py-10 text-center">
-          <p className="text-sm font-semibold">
-            {submission.status === "pending" ? "Thanks — your form was sent and is waiting for review." : "Your form has been approved."}
-          </p>
-          <p className="mt-1 text-xs text-muted">
-            Signed "{submission.form.signature}" on {longDate(submission.form.signedOn)} · submitted {formatDate(submission.submittedAt)}
-          </p>
-        </div>
+        <SubmittedFormView submission={submission} />
       ) : (
         <form onSubmit={send} className="flex flex-col gap-5 px-6 py-5">
           {submission?.status === "rejected" && (
@@ -91,27 +84,17 @@ export default function AwardFormView({ data, name, email, onSubmit }: AwardForm
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {form.fields.map((f) => (
-              <div key={f.id} className={cn(f.type === "address" && "sm:col-span-2")}>
+              <div key={f.id}>
                 <label htmlFor={`field-${f.id}`} className={labelClass}>
                   {f.label} {f.required ? <span className="text-danger">*</span> : <span className="font-normal tracking-normal text-subtle">(optional)</span>}
                 </label>
-                {f.type === "address" ? (
-                  <textarea
-                    id={`field-${f.id}`}
-                    rows={2}
-                    value={values[f.id] ?? ""}
-                    onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}
-                    className={cn(FIELD, "resize-y")}
-                  />
-                ) : (
-                  <input
-                    id={`field-${f.id}`}
-                    type={INPUT_TYPE[f.type]}
-                    value={values[f.id] ?? ""}
-                    onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}
-                    className={FIELD}
-                  />
-                )}
+                <input
+                  id={`field-${f.id}`}
+                  type="text"
+                  value={values[f.id] ?? ""}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}
+                  className={FIELD}
+                />
               </div>
             ))}
           </div>
@@ -153,7 +136,7 @@ export default function AwardFormView({ data, name, email, onSubmit }: AwardForm
               </div>
               <div>
                 <div className={labelClass}>Date</div>
-                <div className="rounded-lg border bg-white px-3 py-2 text-sm text-muted">{longDate(TODAY)}</div>
+                <div className="rounded-lg border bg-surface px-3 py-2 text-sm text-muted">{longDate(TODAY)}</div>
               </div>
             </div>
           </div>

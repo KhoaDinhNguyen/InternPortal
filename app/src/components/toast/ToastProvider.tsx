@@ -35,7 +35,7 @@ export default function ToastProvider({ children }: { children: React.ReactNode 
           <div
             key={t.id}
             className={cn(
-              "pointer-events-auto flex animate-[toast-in_0.18s_ease-out] items-start gap-2.5 rounded-card border bg-white px-3.5 py-3 text-sm shadow-lg",
+              "pointer-events-auto flex animate-[toast-in_0.18s_ease-out] items-start gap-2.5 rounded-card border bg-surface px-3.5 py-3 text-sm shadow-lg",
               t.tone === "error" ? "border-red-200" : "border-line",
             )}>
             {t.tone === "error" && <span className="mt-px shrink-0 font-bold text-danger">!</span>}

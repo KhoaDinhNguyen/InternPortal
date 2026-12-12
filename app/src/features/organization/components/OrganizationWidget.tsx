@@ -34,7 +34,7 @@ export default function OrganizationWidget({ team, isAdmin = false, onViewProfil
             ? "Add one on Org Setup, then assign it to accounts on Users."
             : "There's no team to show until an admin gives your account a title."
         }
-        className="rounded-card border bg-white"
+        className="rounded-card border bg-surface"
       />
     );
   }
@@ -74,7 +74,7 @@ export default function OrganizationWidget({ team, isAdmin = false, onViewProfil
 
       <div className="mb-4.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {tiles.map((item) => (
-          <div key={item.label} className="rounded-card border bg-white px-3.5 py-3">
+          <div key={item.label} className="rounded-card border bg-surface px-3.5 py-3">
             <div className={smallLabelClass}>{item.label}</div>
             <div className="mt-1 text-sm leading-tight font-semibold">{item.value}</div>
           </div>
@@ -83,7 +83,7 @@ export default function OrganizationWidget({ team, isAdmin = false, onViewProfil
 
       <h2 className="mb-2 text-sm font-bold">{title.name} members</h2>
       {members.length === 0 ? (
-        <EmptyState compact icon="team" message="No one has this title yet" className="rounded-card border bg-white" />
+        <EmptyState compact icon="team" message="No one has this title yet" className="rounded-card border bg-surface" />
       ) : (
         <div className="flex flex-col gap-1">
           {members.map((member) => (

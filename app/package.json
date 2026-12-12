@@ -5,13 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:mock": "node scripts/mock-env.mjs && vite --mode mock",
+    "mock:reset": "npx supabase --workdir .. db reset",
+    "mock:stop": "npx supabase --workdir .. stop",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.109.0",
     "@tailwindcss/vite": "^4.3.5",
     "emoji-picker-react": "^5.1.4",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.89.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^7.18.4",

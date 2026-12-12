@@ -19,7 +19,7 @@ interface ScheduleOverviewProps {
 /**
  * First tab of the Schedule page:
  * - Team availability for a week; ticking people and "Schedule meeting" opens the
- *   form with them invited (for those who may add events)
+ *   form with them invited (for those who may add meetings)
  * - Upcoming events and meetings; admins and allowed users add them here
  */
 export default function ScheduleOverview({ myId, myTitleId, isAdmin }: ScheduleOverviewProps) {
@@ -41,7 +41,7 @@ export default function ScheduleOverview({ myId, myTitleId, isAdmin }: ScheduleO
   async function save(input: Parameters<typeof create>[0]) {
     const failed = await create(input);
     if (!failed) {
-      toast(`${input.kind === "meeting" ? "Meeting" : "Event"} added — everyone invited has been told`);
+      toast("Meeting added — everyone invited has been told");
       setComposing(null);
       setSelected([]);
     }
@@ -77,17 +77,17 @@ export default function ScheduleOverview({ myId, myTitleId, isAdmin }: ScheduleO
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
           <div>
             <h2 id="events-heading" className="font-bold">
-              Events & meetings
+              Meetings
             </h2>
             <p className="mt-0.5 text-caption text-muted">
               {canCreate
                 ? "Everyone invited sees them in Announcements and on their calendar."
-                : "Only admins, and people an admin allows, can add events and meetings."}
+                : "Only admins, and people an admin allows, can add meetings."}
             </p>
           </div>
           {canCreate && !composing && (
             <button type="button" onClick={() => compose([])} className={toggleChipClass(false)}>
-              + New event or meeting
+              + New meeting
             </button>
           )}
         </div>

@@ -50,7 +50,7 @@ export default function AudiencePicker({ teams, selected, onTogglePerson, onSetP
     <fieldset>
       <legend className={labelClass}>Send to</legend>
 
-      <div className="overflow-hidden rounded-card border bg-white">
+      <div className="overflow-hidden rounded-card border bg-surface">
         {teams === null ? (
           <p className="px-3 py-3 text-caption text-muted">Loading people…</p>
         ) : allIds.length === 0 ? (

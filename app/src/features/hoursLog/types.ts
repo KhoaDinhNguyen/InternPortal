@@ -19,6 +19,31 @@ export interface HourEntry extends HourLog {
   adminNote?: string;
 }
 
+/**
+ * Reserved hours moved into a short week. Approved hours over the weekly requirement go
+ * into the reserve by themselves; using them is always the user's own choice.
+ */
+export interface ReserveUse {
+  id: string;
+  userId: string;
+  /** Monday (`YYYY-MM-DD`) of the week the hours were added to */
+  weekStart: string;
+  hours: number;
+  usedAt: string;
+}
+
+/** A user's reserve, worked out from their approved hours and what they've used */
+export interface ReserveSummary {
+  /** Hours available to use now */
+  balance: number;
+  /** Every hour approved over the weekly requirement, across all weeks */
+  earned: number;
+  /** Every reserved hour already moved into a week */
+  used: number;
+  /** Reserved hours added to each week, keyed by its Monday */
+  usedByWeek: Record<string, number>;
+}
+
 /** What `useHoursEntries` returns; passed to the widget as one object */
 export interface HoursStore {
   /** The signed-in user's entries, every status */
@@ -29,4 +54,11 @@ export interface HoursStore {
   loading: boolean;
   /** Submits the log for admin approval. Resolves to an error message, or null on success. */
   logHours: (log: HourLog) => Promise<string | null>;
+  /** Reserved hours the user has moved into weeks */
+  reserveUses: ReserveUse[];
+  /**
+   * Tops up the week starting `weekStart` from the reserve (as much as it is short, up to
+   * what is reserved). Applies straight away. Resolves to an error message, or null on success.
+   */
+  applyReserve: (weekStart: string) => Promise<string | null>;
 }

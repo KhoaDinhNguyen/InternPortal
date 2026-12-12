@@ -6,13 +6,14 @@ import { padBox, placeCard, SPOTLIGHT_PAD } from "../utils";
 import StepCard from "./StepCard";
 import WelcomeCard from "./WelcomeCard";
 
-/** The dark gray that covers everything except the widget or tab being shown */
-const DIM = "rgb(30 30 30 / 0.78)";
+/** What covers everything except the widget or tab being shown, and the ring around it (index.css; navy in the dark theme) */
+const DIM = "var(--color-tour-dim)";
+const RING = "var(--color-tour-ring)";
 
 /**
  * The walkthrough on top of the whole app (render it only while `tour.open`):
- * - The welcome card in the middle of a dark gray screen
- * - Then each step: its widget or sidebar tab stays lit (a hole in the gray), with the card beside it
+ * - The welcome card in the middle of a dimmed screen
+ * - Then each step: its widget, sidebar tab or top-bar item stays lit (a hole in the dim), with the card beside it
  * The app underneath can't be clicked or tabbed to; Escape or any card's x ends the tour.
  */
 export default function Walkthrough({ tour }: { tour: TourStore }) {
@@ -51,7 +52,7 @@ export default function Walkthrough({ tour }: { tour: TourStore }) {
   return createPortal(
     <div className="fixed inset-0 z-200">
       {spot ? (
-        // A white ring around the hole, and the gray everywhere else (the huge shadow)
+        // A light ring around the hole, and the dim everywhere else (the huge shadow)
         <div
           aria-hidden="true"
           className="pointer-events-none absolute rounded-lg"
@@ -60,7 +61,7 @@ export default function Walkthrough({ tour }: { tour: TourStore }) {
             left: spot.left,
             width: spot.width,
             height: spot.height,
-            boxShadow: `0 0 0 2px rgb(255 255 255 / 0.9), 0 0 0 200vmax ${DIM}`,
+            boxShadow: `0 0 0 2px ${RING}, 0 0 0 200vmax ${DIM}`,
           }}
         />
       ) : (

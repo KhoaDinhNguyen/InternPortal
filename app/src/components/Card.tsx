@@ -6,5 +6,5 @@ interface CardProps {
 }
 
 export default function Card({ children, className }: CardProps) {
-  return <div className={cn("overflow-hidden rounded-card border bg-white", className)}>{children}</div>;
+  return <div className={cn("overflow-hidden rounded-card border bg-surface", className)}>{children}</div>;
 }

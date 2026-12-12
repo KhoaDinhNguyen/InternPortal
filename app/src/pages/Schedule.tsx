@@ -24,7 +24,7 @@ export default function SchedulePage() {
     <div className={widePageClass}>
       <PageHeader
         title="Schedule"
-        description="See when your team is available, and upcoming events and meetings. Set your own hours under My Availability."
+        description="See when your team is available, and upcoming meetings. Set your own hours under My Availability."
       />
 
       <ScheduleTabs tab={tab} onChange={(next) => setParams(next === "schedule" ? {} : { tab: next }, { replace: true })} />

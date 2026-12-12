@@ -1,9 +1,13 @@
 @import "tailwindcss";
 
+/* `dark:` utilities follow the `.dark` class on <html> (set from Settings), not the OS setting */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Design tokens → utilities such as bg-primary, text-muted, border-line, text-2xs */
 @theme {
   --font-sans: Helvetica, Arial, sans-serif;
 
+  --color-surface: #ffffff; /* cards, panels, inputs, menus and the page itself */
   --color-ink: #1a1a1a; /* body text */
   --color-primary: #2b6cb0;
   --color-primary-light: #ebf4ff;
@@ -16,6 +20,12 @@
   --color-muted: #4a6b8a; /* secondary text */
   --color-subtle: #5f7690; /* hints and placeholders (4.7:1 on white, readable) */
   --color-danger: #c0392b;
+
+  /* Quick tour: the cards' blue (white text on it), its pale button hover, the screen behind and the ring around the lit-up element */
+  --color-tour: #2b6cb0;
+  --color-tour-light: #ebf4ff;
+  --color-tour-dim: rgb(30 30 30 / 0.78);
+  --color-tour-ring: rgb(255 255 255 / 0.9);
 
   --text-2xs: 0.6875rem; /* 11px */
   --text-caption: 0.8125rem; /* 13px */
@@ -32,7 +42,7 @@
   }
 
   body {
-    @apply bg-white text-ink antialiased;
+    @apply bg-surface text-ink antialiased;
   }
 
   /* Borders default to the card border colour, so `border` alone is enough */
@@ -52,6 +62,59 @@
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
+}
+
+/*
+ * Dark theme: the same tokens with dark values, so every bg-surface / text-muted / border
+ * utility follows along. A soft teal-navy (in the spirit of MongoDB's docs) rather than near
+ * black: cards and panels a step lighter than a true dark page, clearly visible borders, and
+ * off-white text. The few Tailwind palette tints the app uses directly (red-50 error boxes,
+ * amber badges, the slate sidebar) are remapped too, so they don't glow on a dark page.
+ * Primary is a lighter blue that still keeps white button text readable.
+ */
+.dark {
+  color-scheme: dark;
+
+  --color-surface: #112a37;
+  --color-ink: #e8edeb;
+  --color-primary: #3d86d3;
+  --color-primary-light: #1b3e56;
+  --color-primary-dark: #2f70b6;
+  --color-secondary: #8fcf62;
+  --color-tertiary: #e09bdc;
+  --color-line: #3d5260;
+  --color-divider: #284351;
+  --color-hover: #1a3947;
+  --color-muted: #c1c9cc;
+  --color-subtle: #9cadb5;
+  --color-danger: #f5857b;
+
+  /* Tour cards a deeper blue than dark primary, so white text stays readable (6.6:1), on a navy dim
+     that matches the page instead of flat gray; a softer ring so the lit-up element doesn't glare */
+  --color-tour: #1f5f9e;
+  --color-tour-dim: rgb(3 14 20 / 0.8);
+  --color-tour-ring: rgb(214 232 250 / 0.75);
+
+  /* The sidebar and search box sit a shade lighter than the page, like MongoDB's left nav */
+  --color-slate-50: #173441;
+  --color-slate-100: #1e3d4b;
+  --color-slate-200: #2c4a58;
+  --color-slate-400: #8fa3ad;
+  --color-neutral-50: #173441;
+  --color-neutral-100: #1e3d4b;
+  --color-neutral-500: #a9b6bc;
+  --color-gray-100: #1e3d4b;
+  --color-gray-300: #3d5260;
+
+  --color-red-50: #3d2530;
+  --color-red-100: #4d2b35;
+  --color-red-200: #7a3c43;
+  --color-red-700: #f5a59d;
+  --color-amber-50: #3a3220;
+  --color-amber-100: #4a3f24;
+  --color-amber-700: #f2c55f;
+  --color-amber-800: #f6d27e;
+  --color-purple-700: #d6aef7;
 }
 
 /* Toasts slide up from the bottom-right corner */

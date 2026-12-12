@@ -1,11 +1,13 @@
+import { useState } from "react";
 import Card from "@components/Card";
 import CardHeader from "@components/CardHeader";
 import EmptyState from "@components/EmptyState";
-import DocEntry from "./DocEntry";
-import PostDocButton from "./PostDocButton";
-import PostDocForm from "./PostDocForm";
-import { usePostDoc } from "../hooks";
+import { useToast } from "@components/toast/toastContext";
+import { cn } from "@lib/cn";
+import { primaryButtonClass } from "@styles/ui";
 import type { DocStore } from "../types";
+import DocEntry from "./DocEntry";
+import QuickDocsModal from "./QuickDocsModal";
 
 interface QuickDocsWidgetProps {
   docStore: DocStore;
@@ -13,49 +15,48 @@ interface QuickDocsWidgetProps {
 
 /**
  * Renders the quick docs widget, includes:
- * - Add document button & form
- * - Document list
+ * - "Update" (primary) opens a dialog to add, remove and reorder documents, like quick links
+ * - Document list (empty until someone adds one)
  */
 export default function QuickDocsWidget({ docStore }: QuickDocsWidgetProps) {
-  const { docs, addDoc } = docStore;
-  const postDocForm = usePostDoc();
-
-  function post() {
-    const { title, url, type } = postDocForm;
-
-    // stop the post function when the new document is invalid
-    if (!addDoc(title, url, type)) return;
-
-    // resets the form if the new document is valid
-    postDocForm.reset();
-  }
+  const { docs, replaceDocs } = docStore;
+  const [editing, setEditing] = useState(false);
+  const toast = useToast();
 
   return (
     <Card>
       <CardHeader
         title="Quick Docs"
-        action={<PostDocButton isFormOpen={postDocForm.composing} setFormOpen={postDocForm.setComposing} />}
+        action={
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            aria-label="Update quick docs"
+            className={cn(primaryButtonClass, "px-3 py-1 text-caption")}>
+            Update
+          </button>
+        }
       />
-
-      {postDocForm.composing && (
-        <PostDocForm
-          title={postDocForm.title}
-          setTitle={postDocForm.setTitle}
-          url={postDocForm.url}
-          setUrl={postDocForm.setUrl}
-          type={postDocForm.type}
-          setType={postDocForm.setType}
-          post={post}
-        />
-      )}
 
       <div className="flex flex-col gap-0.5 px-3 py-2.5">
         {docs.length === 0 ? (
-          <EmptyState compact icon="doc" message="No documents yet" hint="Add one with + Add." />
+          <EmptyState compact icon="doc" message="No documents yet" hint="Add the ones you use often with Update." />
         ) : (
           docs.map((doc) => <DocEntry key={doc.id} doc={doc} />)
         )}
       </div>
+
+      {editing && (
+        <QuickDocsModal
+          docs={docs}
+          onClose={() => setEditing(false)}
+          onConfirm={(next) => {
+            replaceDocs(next);
+            setEditing(false);
+            toast("Quick docs updated");
+          }}
+        />
+      )}
     </Card>
   );
 }

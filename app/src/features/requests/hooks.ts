@@ -1,7 +1,23 @@
 import { useEffect, useState } from "react";
-import { NOTIFICATIONS_KEY, REQUESTS_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import { requestsApi } from "../../lib/requestsApi";
 import type { PortalRequest, ReviewDecision, UserNotification } from "./types";
+
+/**
+ * How many requests are waiting for review: everyone's for admins, the user's own otherwise.
+ * Shown as the Request History badge; refreshes when requests change.
+ */
+export function usePendingRequestCount() {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    const load = () => requestsApi.listRequests().then(({ data }) => setCount(data.filter((r) => r.status === "pending").length));
+    load();
+    return subscribe("requests", load);
+  }, []);
+
+  return count;
+}
 
 /**
  * Requests of every type (profile updates and hour logs) visible to the signed-in
@@ -22,7 +38,7 @@ export function useRequests() {
 
     load();
     // e.g. an intern logging hours in another tab
-    return subscribe(REQUESTS_KEY, load);
+    return subscribe("requests", load);
   }, []);
 
   /** Returns true when the review went through */
@@ -54,7 +70,7 @@ export function useNotifications() {
     const load = () => requestsApi.listNotifications().then(({ data }) => setNotifications(data));
 
     load();
-    return subscribe(NOTIFICATIONS_KEY, load);
+    return subscribe("notifications", load);
   }, []);
 
   async function dismiss(id: number) {

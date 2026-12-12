@@ -20,7 +20,7 @@ export default function Modal({ onClose, children, widthClass = "max-w-3xl", lab
         aria-modal="true"
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
-        className={cn("flex max-h-full w-full flex-col overflow-hidden rounded-card border bg-white shadow-2xl", widthClass)}>
+        className={cn("flex max-h-full w-full flex-col overflow-hidden rounded-card border bg-surface shadow-2xl", widthClass)}>
         <div className="flex-1 overflow-y-auto">{children}</div>
       </div>
     </div>

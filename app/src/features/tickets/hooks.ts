@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { subscribe } from "../../lib/mockStore";
-import { TICKETS_KEY, ticketsApi } from "../../lib/ticketsApi";
+import { subscribe } from "../../lib/live";
+import { ticketsApi } from "../../lib/ticketsApi";
 import type { AuthError } from "../../lib/supabase.types";
 import type { NewTicket, Ticket, TicketAssignee } from "./types";
 
@@ -22,7 +22,7 @@ export function useTickets() {
     load();
     ticketsApi.listAssignees().then(({ data }) => setAssignees(data));
     // Another intern may claim or resolve a ticket, possibly in another tab
-    return subscribe(TICKETS_KEY, load);
+    return subscribe("tickets", load);
   }, []);
 
   /** Swaps in the updated ticket, or shows why the change failed. Returns true on success. */

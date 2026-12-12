@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { EVENTS_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import { scheduleApi } from "../../lib/scheduleApi";
 import type { AuthError } from "../../lib/supabase.types";
 import { localDateKey, withStart } from "../availability/utils";
-import type { AudienceKind, EventInput, EventKind, ScheduledEvent } from "./types";
+import type { AudienceKind, EventInput, ScheduledEvent } from "./types";
 
 /**
  * Events and meetings the signed-in user can see, and whether they may add more.
@@ -26,7 +26,7 @@ export function useScheduledEvents() {
   useEffect(() => {
     load();
     // A new event from someone else (possibly in another tab) shows up right away
-    return subscribe(EVENTS_KEY, load);
+    return subscribe("meetings", load);
   }, []);
 
   const run = async (call: Promise<{ error: AuthError | null }>, fallback: string) => {
@@ -38,19 +38,18 @@ export function useScheduledEvents() {
     events,
     canCreate,
     loading,
-    create: (input: EventInput) => run(scheduleApi.createEvent(input), "Could not add the event"),
-    cancel: (id: string) => run(scheduleApi.cancelEvent(id), "Could not cancel the event"),
+    create: (input: EventInput) => run(scheduleApi.createEvent(input), "Could not add the meeting"),
+    cancel: (id: string) => run(scheduleApi.cancelEvent(id), "Could not cancel the meeting"),
   };
 }
 
 export type ScheduleStore = ReturnType<typeof useScheduledEvents>;
 
 /**
- * Fields of the new event / meeting form. `invite` (from people picked in the
- * availability grid) starts it as a meeting with those people.
+ * Fields of the new meeting form. `invite` (from people picked in the
+ * availability grid) starts it with those people invited.
  */
 export function useEventForm(invite: string[]) {
-  const [kind, setKind] = useState<EventKind>(invite.length ? "meeting" : "event");
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(localDateKey(new Date()));
   const [time, setTime] = useState({ start: "10:00", end: "11:00" });
@@ -64,7 +63,6 @@ export function useEventForm(invite: string[]) {
     audienceKind === "everyone" ? { kind: "everyone" } : audienceKind === "title" ? { kind: "title", titleId } : { kind: "people", userIds };
 
   return {
-    kind, setKind,
     title, setTitle,
     date, setDate,
     time,
@@ -77,7 +75,7 @@ export function useEventForm(invite: string[]) {
     userIds,
     togglePerson: (id: string) => setUserIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])),
     audience,
-    input: (): EventInput => ({ kind, title, date, ...time, location, description, audience }),
+    input: (): EventInput => ({ title, date, ...time, location, description, audience }),
   };
 }
 

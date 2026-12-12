@@ -1,55 +1,82 @@
-import { useState } from "react";
-import colors from "@styles/colors";
-import type { QuickLink, QuickLinkStore } from "./types";
+import { useEffect, useState } from "react";
+import { subscribe } from "../../lib/live";
+import { personalApi } from "../../lib/personalApi";
+import type { QuickLink, QuickLinkErrors, QuickLinkStore } from "./types";
+import { moveItem, normalizeUrl, validateQuickLink } from "./utils";
 
-/** Adds `https://` when the user typed a bare domain such as `github.com` */
-function normalizeUrl(url: string) {
-  const trimmed = url.trim();
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+/**
+ * `useQuickLinks` controls the quick links shown in the nav bar, saved in Supabase:
+ * - `links`: the current shortcuts, in order
+ * - `replaceLinks()`: save the list confirmed in the Update quick links dialog
+ * - `signedIn`: false while signed out (nothing is loaded)
+ */
+export function useQuickLinks(signedIn: boolean): QuickLinkStore {
+  const [links, setLinks] = useState<QuickLink[]>([]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const load = () => personalApi.listQuickLinks().then(({ data, error }) => !error && setLinks(data));
+    void load();
+    return subscribe("quickLinks", () => void load());
+  }, [signedIn]);
+
+  function replaceLinks(next: QuickLink[]) {
+    setLinks(next);
+    void personalApi.replaceQuickLinks(next);
+  }
+
+  return { links, replaceLinks };
 }
 
 /**
- * `useQuickLinks` controls the quick links shown in the nav bar:
- * - `links`: the current shortcuts
- * - `addLink()`: add a shortcut; returns false when the label or url is empty
- * - `removeLink()`: remove a shortcut by id
+ * `useQuickLinksEditor` is the Update quick links dialog's working copy. Nothing changes
+ * in the nav bar until Confirm:
+ * - `add()`: checks the short name and URL (both required) and puts the link at the top
+ * - `remove()`, `move()`: delete a link, or move it to another position
+ * - `dragging` / `dragOver()`: drag and drop; the list reorders as the dragged row passes others
  */
-export function useQuickLinks(initial: QuickLink[]): QuickLinkStore {
-  const [links, setLinks] = useState<QuickLink[]>(initial);
+export function useQuickLinksEditor(initial: QuickLink[]) {
+  const [draft, setDraft] = useState<QuickLink[]>(initial);
+  const [label, setLabel] = useState("");
+  const [url, setUrl] = useState("");
+  const [errors, setErrors] = useState<QuickLinkErrors>({});
+  const [dragging, setDragging] = useState<string | null>(null);
 
-  function addLink(label: string, url: string): boolean {
-    if (!label.trim() || !url.trim()) return false;
+  function add() {
+    const found = validateQuickLink(label, url);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return false;
 
-    setLinks((current) => [
-      ...current,
-      { id: Date.now(), label: label.trim(), url: normalizeUrl(url), icon: "", color: colors.MAGENTA },
-    ]);
+    setDraft((list) => [{ id: crypto.randomUUID(), label: label.trim(), url: normalizeUrl(url) }, ...list]);
+    setLabel("");
+    setUrl("");
     return true;
   }
 
-  function removeLink(id: number) {
-    setLinks((current) => current.filter((link) => link.id !== id));
+  function remove(id: string) {
+    setDraft((list) => list.filter((l) => l.id !== id));
   }
 
-  return { links, addLink, removeLink };
-}
-
-/** `useNewQuickLinkForm` controls the inline "Add quick link" form */
-export function useNewQuickLinkForm() {
-  const [adding, setAdding] = useState(false);
-  const [label, setLabel] = useState("");
-  const [url, setUrl] = useState("");
-
-  function reset() {
-    setAdding(false);
-    setLabel("");
-    setUrl("");
+  /** Moves the link to `to` (an index); used by both dragging and the arrow keys */
+  function move(id: string, to: number) {
+    setDraft((list) => moveItem(list, list.findIndex((l) => l.id === id), to));
   }
 
-  return {
-    adding, setAdding,
-    label, setLabel,
-    url, setUrl,
-    reset,
-  };
+  /** The dragged row is over the row with `overId`: take its place */
+  function dragOver(overId: string) {
+    if (!dragging || dragging === overId) return;
+    setDraft((list) => moveItem(list, list.findIndex((l) => l.id === dragging), list.findIndex((l) => l.id === overId)));
+  }
+
+  function changeLabel(value: string) {
+    setLabel(value);
+    setErrors((e) => ({ ...e, label: "" }));
+  }
+
+  function changeUrl(value: string) {
+    setUrl(value);
+    setErrors((e) => ({ ...e, url: "" }));
+  }
+
+  return { draft, label, url, errors, changeLabel, changeUrl, add, remove, move, dragging, setDragging, dragOver };
 }

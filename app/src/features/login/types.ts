@@ -1,5 +1,5 @@
 import type { User } from "../../lib/supabase.types"
-import type { Certificate, Education, Job, PaymentInfo } from "../profile/types";
+import type { Certificate, Education, Job, PaymentInfo, PaymentInput } from "../profile/types";
 
 /** `intern_leader` is an intern who can also assign tickets to other interns */
 export type UserRole = "admin" | "northstar" | "intern" | "intern_leader";
@@ -21,6 +21,9 @@ export interface Profile {
   jobs?: Job[];
   payment?: PaymentInfo;
 }
+
+/** A profile as a save sends it: the payment may carry a newly typed bank account number */
+export type ProfileInput = Omit<Profile, "payment"> & { payment?: PaymentInput };
 
 export interface MockUser extends User {
   password: string;

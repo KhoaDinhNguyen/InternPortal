@@ -88,7 +88,7 @@ export default function DateDropdown({ month, day, year, onChange }: DateDropdow
   const popup = open ? (
     <div
       id="date-dropdown-popup"
-      className="absolute z-9999 w-68 rounded-card border bg-white px-3.5 pt-3.5 pb-3 shadow-xl"
+      className="absolute z-9999 w-68 rounded-card border bg-surface px-3.5 pt-3.5 pb-3 shadow-xl"
       // Position is measured from the trigger at open time
       style={{ top: popupPos.top, left: popupPos.left }}>
       <div className="mb-2.5 flex items-center justify-between">

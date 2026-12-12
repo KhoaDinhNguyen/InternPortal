@@ -74,7 +74,10 @@ export default function TeamAvailability({
         <h2 id="team-availability-heading" className="font-bold">
           Team availability
         </h2>
-        <p className="mt-0.5 text-caption text-muted">See when people can work. Tick people to find a time that suits all of them.</p>
+        <p className="mt-0.5 text-caption text-muted">
+          See when people can work. Everyone's weekly hours repeat each week, so later weeks look the same apart from exceptions. Tick
+          people to find a time that suits all of them.
+        </p>
       </div>
 
       {/* Toolbar */}

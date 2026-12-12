@@ -5,13 +5,29 @@ import type { PriorityTask } from "../types";
 import { taskDate } from "../utils";
 import PriorityLinkButton from "./PriorityLinkButton";
 
+interface PriorityTasksWidgetProps {
+  tasks: PriorityTask[];
+  /** Closes a task the admin let the user close; resolves to an error message, or null */
+  onClose: (id: string) => Promise<string | null>;
+}
+
 /**
  * White dashboard card with a red bar (above the availability card) listing the user's
  * in-progress priority tasks. Each title has an arrow button that opens / closes its description and link.
+ * Tasks the admin let the user close also get "Mark as done" there.
  * Grows with the list (no scrolling). Always shown: with no tasks it says so.
  */
-export default function PriorityTasksWidget({ tasks }: { tasks: PriorityTask[] }) {
+export default function PriorityTasksWidget({ tasks, onClose }: PriorityTasksWidgetProps) {
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function close(id: string) {
+    setClosingId(id);
+    const failure = await onClose(id);
+    setClosingId(null);
+    setError(failure ?? "");
+  }
 
   function toggle(id: string) {
     setOpenIds((s) => {
@@ -23,7 +39,7 @@ export default function PriorityTasksWidget({ tasks }: { tasks: PriorityTask[] }
   }
 
   return (
-    <section aria-labelledby="priority-tasks-heading" className="overflow-hidden rounded-card border border-l-4 border-l-danger bg-white">
+    <section aria-labelledby="priority-tasks-heading" className="overflow-hidden rounded-card border border-l-4 border-l-danger bg-surface">
       <div className="flex items-center gap-2 border-b border-divider px-5 py-3.5">
         <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-full bg-danger text-xs font-black text-white">
           !
@@ -33,6 +49,12 @@ export default function PriorityTasksWidget({ tasks }: { tasks: PriorityTask[] }
         </h2>
         {tasks.length > 0 && <span className="rounded-full bg-red-50 px-2 py-px text-xs font-bold text-danger">{tasks.length}</span>}
       </div>
+
+      {error && (
+        <p role="alert" className="px-5 py-2 text-caption text-danger">
+          {error}
+        </p>
+      )}
 
       {tasks.length === 0 ? (
         <EmptyState compact icon="priority" message="No priority tasks right now" />
@@ -66,7 +88,21 @@ export default function PriorityTasksWidget({ tasks }: { tasks: PriorityTask[] }
                     ) : (
                       <p className="text-sm text-muted">No extra details.</p>
                     )}
-                    {task.link && <PriorityLinkButton link={task.link} className="self-start bg-danger text-white hover:bg-red-700" />}
+                    {(task.link || task.userCanClose) && (
+                      <div className="flex flex-wrap gap-2">
+                        {task.link && <PriorityLinkButton link={task.link} className="bg-danger text-white hover:bg-red-700" />}
+                        {task.userCanClose && (
+                          <button
+                            type="button"
+                            disabled={closingId === task.id}
+                            onClick={() => close(task.id)}
+                            aria-label={`Mark ${task.title} as done`}
+                            className="rounded-md border border-secondary/40 bg-surface px-3 py-1 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-60">
+                            {closingId === task.id ? "Closing…" : "Mark as done"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <div className="text-xs text-muted">
                       From {task.createdByName} · {taskDate(task.createdAt)}
                     </div>

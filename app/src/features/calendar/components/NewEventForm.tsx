@@ -3,7 +3,6 @@ import { formPanelClass, inputClass, primaryButtonClass } from "@styles/ui";
 import DateDropdown from "./DateDropdown";
 import TimeDropdown from "./TimeDropdown";
 import { EVENT_COLORS } from "../mockData";
-import { authUser, TEAM_MEMBERS } from "../../../data/team";
 import type { RepeatEnds, RepeatFreq } from "../types";
 import type { useNewEventForm } from "../hooks";
 
@@ -93,7 +92,7 @@ export default function NewEventForm({ form, post }: NewEventFormProps) {
             )}>
             <span
               className={cn(
-                "absolute top-0.5 size-4 rounded-full bg-white shadow-sm transition-all",
+                "absolute top-0.5 size-4 rounded-full bg-surface shadow-sm transition-all",
                 form.repeat ? "left-4.5" : "left-0.5",
               )}
             />
@@ -102,7 +101,7 @@ export default function NewEventForm({ form, post }: NewEventFormProps) {
         </button>
 
         {form.repeat && (
-          <div className="flex flex-col gap-2 rounded-card border bg-white px-3 py-2.5">
+          <div className="flex flex-col gap-2 rounded-card border bg-surface px-3 py-2.5">
             {/* Frequency */}
             <div className="flex flex-wrap gap-1.5">
               {FREQ_OPTIONS.map((f) => (
@@ -132,7 +131,7 @@ export default function NewEventForm({ form, post }: NewEventFormProps) {
                         "flex size-4 shrink-0 items-center justify-center rounded-full border-2",
                         form.repeatEnds === opt ? "border-primary bg-primary" : "border-gray-300",
                       )}>
-                      {form.repeatEnds === opt && <span className="size-1.5 rounded-full bg-white" />}
+                      {form.repeatEnds === opt && <span className="size-1.5 rounded-full bg-surface" />}
                     </button>
 
                     {opt === "never" && <span>Never</span>}
@@ -195,23 +194,6 @@ export default function NewEventForm({ form, post }: NewEventFormProps) {
             style={{ background: c }}
           />
         ))}
-      </div>
-
-      {/* Share */}
-      <div className="flex flex-col">
-        <div className={LABEL}>Also add to teammate's calendar</div>
-        <select
-          value={form.shareWith}
-          onChange={(e) => form.setShareWith(e.target.value)}
-          className={cn(inputClass, "w-full")}>
-          <option value="">— None —</option>
-          {TEAM_MEMBERS.filter((m) => m !== authUser).map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-        {form.shareWith && <p className="mt-1 text-xs text-primary">Event will be shared with {form.shareWith}</p>}
       </div>
 
       <button onClick={post} className={cn(primaryButtonClass, "w-full")}>

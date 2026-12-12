@@ -126,7 +126,7 @@ export default function TimeDropdown({ value, onChange }: TimeDropdownProps) {
       {isOpen && (
         <div
           ref={listRef}
-          className="absolute inset-x-0 top-full z-50 mt-1 max-h-55 overflow-y-auto rounded-card border bg-white shadow-lg">
+          className="absolute inset-x-0 top-full z-50 mt-1 max-h-55 overflow-y-auto rounded-card border bg-surface shadow-lg">
           {ALL_TIMES.map((t, i) => {
             const isSelected = i === selectedIdx;
 

@@ -26,6 +26,8 @@ export function useInternConfig() {
 
     setError("");
     setInterns((list) => list.map((i) => (data[i.id] ? { ...i, ...data[i.id] } : i)));
+    // A new weekly target or new dates change how many hours each person has in reserve
+    internConfigApi.listInterns().then(({ data: fresh, error: listError }) => !listError && setInterns(fresh));
     return true;
   }
 

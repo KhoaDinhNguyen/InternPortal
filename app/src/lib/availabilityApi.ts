@@ -1,115 +1,146 @@
-import type { AuthError } from "./supabase.types";
-import type { Availability, AvailabilityOverride, OverrideInput, PersonAvailability, WeekSchedule } from "../features/availability/types";
+import type { Availability, AvailabilityOverride, OverrideInput, PersonAvailability, TimeRange, WeekSchedule } from "../features/availability/types";
 import { emptyWeek, isWeekSchedule, localDateKey, overrideError, sortRanges, weekErrors } from "../features/availability/utils";
-import { AVAILABILITY_KEY, readList, writeList } from "./mockStore";
-import { delay, readSession, readUsers } from "./supabase";
-import { titleName } from "./titlesApi";
+import { NOT_SIGNED_IN, dbError, fail, fromJson, hhmm, myId, type Result, toJson } from "./db";
+import type { Database } from "./database.types";
+import { loadPeople } from "./directory";
+import { changed } from "./live";
+import { supabaseClient } from "./supabaseClient";
+import { loadTitles, titleNameIn } from "./titlesApi";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
+type RangeRow = Database["public"]["Tables"]["availability_ranges"]["Row"];
+type OverrideRow = Database["public"]["Tables"]["availability_overrides"]["Row"];
 
-function signedIn() {
-  const session = readSession();
-  return (session && readUsers().find((u) => u.id === session.user.id)) || null;
+/** One person's weekly rows as the app's 7-day schedule (index 0 = Sunday, like the table) */
+function toWeek(rows: RangeRow[]): WeekSchedule {
+  const week = emptyWeek();
+  for (const r of rows) week[r.weekday]?.push({ start: hhmm(r.start_time), end: hhmm(r.end_time) });
+  return week.map((day) => sortRanges(day));
 }
 
-const readAll = () => readList<Availability>(AVAILABILITY_KEY);
-
-/** The user's record, or an empty one (unavailable every day, no exceptions) */
-function recordFor(userId: string): Availability {
-  return readAll().find((a) => a.userId === userId) ?? { userId, weekly: emptyWeek(), overrides: [], updatedAt: null };
-}
-
-function save(record: Availability) {
-  writeList(AVAILABILITY_KEY, [...readAll().filter((a) => a.userId !== record.userId), record]);
-  return record;
-}
+const toOverride = (o: OverrideRow, note?: string): AvailabilityOverride => ({
+  id: o.id,
+  date: o.override_date,
+  kind: o.kind,
+  ranges: fromJson<TimeRange[]>(o.ranges),
+  ...(note && { note }),
+});
 
 /** Every signed-in user (any role) manages their own availability */
 async function getMyAvailability(): Promise<Result<Availability | null>> {
-  await delay(150);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-  return { data: recordFor(me.id), error: null };
-}
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
 
-/** Replaces the repeating weekly schedule */
-async function saveWeekly(weekly: WeekSchedule): Promise<Result<Availability | null>> {
-  await delay(250);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-  if (!isWeekSchedule(weekly)) return { data: null, error: fail("Send hours for all 7 days", 400) };
+  const [ranges, overrides, notes] = await Promise.all([
+    supabaseClient.from("availability_ranges").select("*").eq("user_id", meId),
+    supabaseClient.from("availability_overrides").select("*").eq("user_id", meId).order("override_date"),
+    supabaseClient.from("availability_override_notes").select("*"),
+  ]);
+  const failed = ranges.error ?? overrides.error;
+  if (failed) return { data: null, error: dbError(failed) };
 
-  const problems = Object.values(weekErrors(weekly));
-  if (problems.length) return { data: null, error: fail(problems[0], 400) };
-
-  const record = recordFor(me.id);
+  const noteOf = new Map((notes.data ?? []).map((n) => [n.override_id, n.note]));
+  const rows = ranges.data ?? [];
   return {
-    data: save({ ...record, weekly: weekly.map((day) => sortRanges(day)), updatedAt: new Date().toISOString() }),
+    data: {
+      userId: meId,
+      weekly: toWeek(rows),
+      overrides: (overrides.data ?? []).map((o) => toOverride(o, noteOf.get(o.id))),
+      updatedAt: rows.length ? rows.map((r) => r.created_at).sort().at(-1) ?? null : null,
+    },
     error: null,
   };
 }
 
+/** Replaces the repeating weekly schedule (one server call, so it's all or nothing) */
+async function saveWeekly(weekly: WeekSchedule): Promise<Result<Availability | null>> {
+  if (!isWeekSchedule(weekly)) return { data: null, error: fail("Send hours for all 7 days") };
+  const problems = Object.values(weekErrors(weekly));
+  if (problems.length) return { data: null, error: fail(problems[0]) };
+
+  const ranges = weekly.flatMap((day, weekday) => sortRanges(day).map((r) => ({ weekday, start: r.start, end: r.end })));
+  const { error } = await supabaseClient.rpc("save_weekly_availability", { p_ranges: toJson(ranges) });
+  if (error) return { data: null, error: dbError(error) };
+  changed("availability");
+  return getMyAvailability();
+}
+
 /** Adds an exception for a date; one already on that date is replaced */
 async function saveOverride(input: OverrideInput): Promise<Result<AvailabilityOverride | null>> {
-  await delay(250);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
   const problem = overrideError(input, localDateKey(new Date()));
-  if (problem) return { data: null, error: fail(problem, 400) };
+  if (problem) return { data: null, error: fail(problem) };
 
-  const override: AvailabilityOverride = {
-    id: crypto.randomUUID(),
-    date: input.date,
-    kind: input.kind,
-    ranges: input.kind === "off" ? [] : sortRanges(input.ranges),
-    note: input.note?.trim() || undefined,
-  };
-  const record = recordFor(me.id);
-  save({ ...record, overrides: [...record.overrides.filter((o) => o.date !== input.date), override] });
-  return { data: override, error: null };
+  // Replacing: drop the old one (its note goes with it), then add the new one
+  await supabaseClient.from("availability_overrides").delete().eq("user_id", meId).eq("override_date", input.date);
+  const { data, error } = await supabaseClient
+    .from("availability_overrides")
+    .insert({
+      user_id: meId,
+      override_date: input.date,
+      kind: input.kind,
+      ranges: toJson(input.kind === "off" ? [] : sortRanges(input.ranges)),
+    })
+    .select()
+    .single();
+  if (error) return { data: null, error: dbError(error) };
+
+  const note = input.note?.trim();
+  if (note) {
+    const { error: noteError } = await supabaseClient.from("availability_override_notes").insert({ override_id: data.id, user_id: meId, note });
+    if (noteError) return { data: null, error: dbError(noteError) };
+  }
+  changed("availability");
+  return { data: toOverride(data, note), error: null };
 }
 
 async function removeOverride(id: string): Promise<Result<null>> {
-  await delay(150);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-
-  const record = recordFor(me.id);
-  if (!record.overrides.some((o) => o.id === id)) return { data: null, error: fail("Exception not found", 404) };
-  save({ ...record, overrides: record.overrides.filter((o) => o.id !== id) });
+  const { data, error } = await supabaseClient.from("availability_overrides").delete().eq("id", id).select("id");
+  if (error) return { data: null, error: dbError(error) };
+  if (!data?.length) return { data: null, error: fail("Exception not found", 404) };
+  changed("availability");
   return { data: null, error: null };
 }
 
 /**
- * Everyone's availability (activated accounts), sorted by name, so people can find
- * a time that works. Exception notes stay private to their owner.
+ * Everyone's availability (activated accounts), sorted by name, so people can find a time
+ * that works. Exception notes are a separate table only their owner can read.
  */
 async function listTeamAvailability(): Promise<Result<PersonAvailability[]>> {
-  await delay(200);
-  const me = signedIn();
-  if (!me) return { data: [], error: fail("Not signed in", 401) };
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
 
-  const people = readUsers()
-    .filter((u) => u.role !== null)
-    .map((u): PersonAvailability => {
-      const record = recordFor(u.id);
-      const isMe = u.id === me.id;
-      return {
-        userId: u.id,
-        name: u.profile?.name || u.email,
-        email: u.email,
-        isAdmin: u.role === "admin",
-        titleId: u.role === "admin" ? null : u.titleId,
-        titleName: u.role === "admin" ? "Admins" : titleName(u.titleId) || "No title",
-        isMe,
-        weekly: record.weekly,
-        overrides: isMe ? record.overrides : record.overrides.map((o) => ({ ...o, note: undefined })),
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { data: people, error: null };
+  const [people, titles, ranges, overrides, notes] = await Promise.all([
+    loadPeople(),
+    loadTitles(),
+    supabaseClient.from("availability_ranges").select("*"),
+    supabaseClient.from("availability_overrides").select("*").order("override_date"),
+    supabaseClient.from("availability_override_notes").select("*"),
+  ]);
+  const failed = ranges.error ?? overrides.error;
+  if (failed) return { data: [], error: dbError(failed) };
+
+  const noteOf = new Map((notes.data ?? []).map((n) => [n.override_id, n.note]));
+  return {
+    data: [...people.values()]
+      .filter((p) => p.role !== null)
+      .map((p): PersonAvailability => {
+        const isAdmin = p.role === "admin";
+        return {
+          userId: p.id,
+          name: p.name,
+          email: p.email,
+          isAdmin,
+          titleId: isAdmin ? null : p.titleId,
+          titleName: isAdmin ? "Admins" : titleNameIn(titles, p.titleId) || "No title",
+          isMe: p.id === meId,
+          weekly: toWeek((ranges.data ?? []).filter((r) => r.user_id === p.id)),
+          overrides: (overrides.data ?? []).filter((o) => o.user_id === p.id).map((o) => toOverride(o, noteOf.get(o.id))),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    error: null,
+  };
 }
 
 export const availabilityApi = { getMyAvailability, saveWeekly, saveOverride, removeOverride, listTeamAvailability };

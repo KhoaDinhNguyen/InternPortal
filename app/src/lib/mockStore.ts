@@ -18,8 +18,14 @@ export const TITLES_KEY = "mock-titles";
 /** One group chat per title */
 export const GROUP_CHATS_KEY = "mock-group-chats";
 
-/** Admin-editable award forms */
-export const FORMS_KEY = "mock-forms";
+/**
+ * Admin-editable award form templates. "-v2" since templates gained variables and lost
+ * their titles; anything saved in the old shape is left behind and the seed is used instead.
+ */
+export const FORMS_KEY = "mock-forms-v2";
+
+/** Award forms sent to individual users (each keeps a copy of its template); never deleted */
+export const FORM_ASSIGNMENTS_KEY = "mock-form-assignments";
 
 /** Priority tasks, in progress and history */
 export const PRIORITY_TASKS_KEY = "mock-priority-tasks";
@@ -27,11 +33,29 @@ export const PRIORITY_TASKS_KEY = "mock-priority-tasks";
 /** Each user's weekly availability and date exceptions */
 export const AVAILABILITY_KEY = "mock-availability";
 
-/** Events and meetings added on the Schedule page */
+/** Reserved hours users have moved into short weeks (Hours Log) */
+export const RESERVE_USES_KEY = "mock-reserve-uses";
+
+/** Meetings added on the Schedule page (the key predates meetings-only) */
 export const EVENTS_KEY = "mock-events";
+
+/** Company-wide events (Events page), broadcast to every user; not Schedule meetings */
+export const PORTAL_EVENTS_KEY = "mock-portal-events";
 
 /** Dashboard announcements, each with who can see it */
 export const ANNOUNCEMENTS_KEY = "mock-announcements";
+
+/** Each user's notification settings, keyed by user id */
+export const NOTIFICATION_SETTINGS_KEY = "mock-notification-settings";
+
+/**
+ * Full bank account numbers, kept apart from profiles and requests (stand-in for Supabase
+ * Vault, which encrypts them). Only `paymentVault.ts` and `paymentsApi.ts` read it.
+ */
+export const BANK_VAULT_KEY = "mock-bank-vault";
+
+/** Who revealed whose full account number, and when (admins' "Reveal" button) */
+export const PAYMENT_ACCESS_LOG_KEY = "mock-payment-access-log";
 
 /** Ids of the users who have finished or closed the dashboard walkthrough */
 export const TOUR_SEEN_KEY = "mock-tour-seen";

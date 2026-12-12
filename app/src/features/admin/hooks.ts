@@ -1,23 +1,13 @@
 import { useEffect, useState } from "react";
+import { adminApi, type AccountUpdate, type NewAccount } from "../../lib/adminApi";
 import { priorityTasksApi } from "../../lib/priorityTasksApi";
-import { supabase } from "../../lib/supabase";
-import type { FormTemplate } from "../forms/types";
+import { QUICK_TOUR_TASK } from "../priorityTasks/mockData";
 import type { User } from "../../lib/supabase.types";
 import type { UserRole } from "../login/types";
 
-const loadUsers = () => supabase.auth.admin.listUsers();
+export type { AccountUpdate, NewAccount };
 
-/** Fields an admin sets on an account */
-export type AccountUpdate = Partial<Pick<User, "role" | "titleId" | "department" | "canScheduleEvents" | "canPostAnnouncements">>;
-
-export interface NewAccount {
-  email: string;
-  password: string;
-  role: UserRole;
-  /** Required for everyone but admins */
-  titleId: string | null;
-  department: string;
-}
+const loadUsers = () => adminApi.listUsers();
 
 export function useAdminUsers() {
   const [users, setUsers] = useState<User[]>([]);
@@ -26,53 +16,45 @@ export function useAdminUsers() {
 
   useEffect(() => {
     loadUsers().then(({ data, error }) => {
-      setUsers(data.users);
+      setUsers(data);
       setError(error?.message ?? "");
       setLoading(false);
-    })
+    });
   }, []);
 
   /**
-   * Creates the account; for each of `formTasks` the new user also gets a priority
-   * task linking to that award form. Resolves to the error, or null.
+   * Creates the account (award forms are sent from Assign Forms). Everyone but an admin also
+   * gets a "Click the Quick tour button" priority task they can close themselves.
+   * Resolves to the error, or null.
    */
-  async function createUser(input: NewAccount, formTasks: FormTemplate[] = []) {
-    const { data, error } = await supabase.auth.admin.createUser(input);
-    const created = data.user;
-
+  async function createUser(input: NewAccount) {
+    const { data, error } = await adminApi.createUser(input);
+    const created = data;
     if (created) {
       setUsers((us) => [...us, created]);
-      for (const form of formTasks) {
-        await priorityTasksApi.createTask({
-          title: `Complete your ${form.awardName} form`,
-          userId: created.id,
-          description: "Fill in and sign your award acceptance form.",
-          link: { kind: "internal", target: `/forms/${form.id}` },
-        });
-      }
+      if (created.role !== "admin") await priorityTasksApi.createTask({ ...QUICK_TOUR_TASK, userId: created.id });
     }
-
     return error;
   }
 
   async function reload() {
     const { data } = await loadUsers();
-    setUsers(data.users);
+    setUsers(data);
   }
 
   /** Role, title or department change; shown right away and rolled back if it's refused. Returns true when saved. */
   async function updateAccount(id: string, attrs: AccountUpdate) {
     setUsers((us) => us.map((u) => (u.id === id ? { ...u, ...attrs } : u)));
-    const { data, error } = await supabase.auth.admin.updateUserById(id, attrs);
+    const { data, error } = await adminApi.updateAccount(id, attrs);
 
-    if (error || !data.user) {
+    if (error || !data) {
       setError(error?.message ?? "Could not update the account");
       await reload();
       return false;
     }
 
     setError("");
-    const saved = data.user;
+    const saved = data;
     setUsers((us) => us.map((u) => (u.id === id ? saved : u)));
     return true;
   }

@@ -1,93 +1,159 @@
-import { useCallback, useMemo, useState } from "react";
-import type { DmConversation, DmUser } from "../types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { dmsApi } from "../../../lib/dmsApi";
+import { subscribe } from "../../../lib/live";
+import type { DmConversation, DmUser, SendOptions } from "../types";
 
-import { appendMessage, buildMessage, updateMessageStatus, toggleMessageReaction } from "../utils/dmMessage";
-import { updateConversationById, sortConversations, getOtherUser, getConvoDisplayName, startDirectConversation, mergeConversationList } from "../utils/dmConversation";
+import { appendMessage, buildMessage, hasContent, updateMessageStatus, toggleMessageReaction } from "../utils/dmMessage";
+import { updateConversationById, sortConversations, getOtherUser, getConvoDisplayName, mergeConversationList } from "../utils/dmConversation";
 
 /**
- * Owns conversation/message *state* and wires it up to the pure helpers in
- * utils/dmConversations and utils/dmMessages. This hook shouldn't contain any
- * business logic of its own beyond "when X happens, call setConvos with the
- * result of helper Y" — that keeps the logic testable outside of React and
- * keeps this file readable as a table of actions.
+ * The signed-in user's chats (direct and their title's group chat), loaded from Supabase and
+ * kept live: a new message anywhere reloads the list. Actions update the screen first and
+ * then save; a failed send shows the message as "failed".
+ * - `authId`: the signed-in account id (null while signed out)
  */
-export function useDmConversations(authId: string, initialConvos: DmConversation[], initialActiveId: string | null = null) {
-  const [convos, setConvos] = useState<DmConversation[]>(initialConvos);
-  const [activeId, setActiveId] = useState<string | null>(initialActiveId);
+export function useDmConversations(authId: string | null) {
+  const [convos, setConvos] = useState<DmConversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  // Read inside the loader without reloading whenever the open chat changes
+  const activeRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeRef.current = activeId;
+  }, [activeId]);
 
-  const active = useMemo(() => convos.find(c => c.id === activeId) ?? null, [convos, activeId]);
-  const totalUnread = useMemo(() => convos.reduce((sum, c) => sum + c.unreadCount, 0), [convos]);
+  /** Puts a freshly loaded list on screen, keeping what's only here so far */
+  const apply = useCallback((data: DmConversation[]) => {
+    const open = activeRef.current;
+    // New messages in the open chat are read as they arrive
+    const openConvo = open ? data.find((c) => c.id === open) : undefined;
+    if (openConvo && openConvo.unreadCount > 0) void dmsApi.markRead(openConvo.id);
+
+    setConvos((current) => {
+      const next = data.map((c) => (c.id === open ? { ...c, unreadCount: 0 } : c));
+      // Keep a just-started chat (no messages yet) and messages still being sent
+      const started = current.filter((c) => !next.some((n) => n.id === c.id) && c.id === open);
+      return [...started, ...next].map((c) => {
+        const mine = current.find((o) => o.id === c.id);
+        const sending = mine?.messages.filter((m) => (m.status === "sending" || m.status === "failed") && !c.messages.some((x) => x.id === m.id)) ?? [];
+        return sending.length ? { ...c, messages: [...c.messages, ...sending] } : c;
+      });
+    });
+    // Open the most recent chat the first time
+    setActiveId((id) => id ?? sortConversations(data)[0]?.id ?? null);
+  }, []);
+
+  useEffect(() => {
+    if (!authId) return;
+    const load = () =>
+      dmsApi.listConversations().then(({ data, error }) => {
+        setLoading(false);
+        if (!error) apply(data);
+      });
+    void load();
+    return subscribe(["messages", "conversations", "profiles", "titles"], () => void load());
+  }, [authId, apply]);
+
+  const active = useMemo(() => convos.find((c) => c.id === activeId) ?? null, [convos, activeId]);
+  const totalUnread = useMemo(() => convos.reduce((sum, c) => sum + (c.isMuted ? 0 : c.unreadCount), 0), [convos]);
   const sortedConvos = useMemo(() => sortConversations(convos), [convos]);
 
-  const otherUser = useCallback((c: DmConversation): DmUser => getOtherUser(c, authId), [authId]);
-  const convoName = useCallback((c: DmConversation): string => getConvoDisplayName(c, authId), [authId]);
+  const me = authId ?? "";
+  const otherUser = useCallback((c: DmConversation): DmUser => getOtherUser(c, me), [me]);
+  const convoName = useCallback((c: DmConversation): string => getConvoDisplayName(c, me), [me]);
 
-
-  // Selects the conversation and marks it read in one go — opening a
-  // conversation and clearing its unread count are the same user action,
-  // not two separate ones, so they're one function rather than two.
+  // Opening a chat and clearing its unread count are the same user action
   const openConvo = useCallback((id: string) => {
     setActiveId(id);
-    setConvos(cs => cs.map(c => c.id === id ? { ...c, unreadCount: 0 } : c));
+    setConvos((cs) => cs.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
+    void dmsApi.markRead(id);
   }, []);
 
-  // Opens the one-to-one conversation with `user`, starting an empty one if
-  // there isn't one yet (used by Organization's "Message" buttons and by
-  // accepting a friend invitation).
-  const openDirectWith = useCallback((user: DmUser) => {
-    const existing = convos.find((c) => c.type === "direct" && c.participants.some((p) => p.id === user.id));
-    if (existing) return openConvo(existing.id);
+  // Opens the one-to-one chat with `user`, starting it on the server if there isn't one yet
+  // (Organization's "Message" buttons, search, and accepting a friend invitation)
+  const openDirectWith = useCallback(
+    async (user: DmUser) => {
+      const existing = convos.find((c) => c.type === "direct" && c.participants.some((p) => p.id === user.id));
+      if (existing) return openConvo(existing.id);
 
-    const me = initialConvos.flatMap((c) => c.participants).find((p) => p.id === authId) ?? { id: authId, displayName: "You" };
-    const started = startDirectConversation(me, user);
-    setConvos((cs) => [started, ...cs]);
-    setActiveId(started.id);
-  }, [convos, initialConvos, authId, openConvo]);
+      const { data: id } = await dmsApi.openDirect(user.id);
+      if (!id) return;
+      const { data: started } = await dmsApi.getConversation(id);
+      if (started) setConvos((cs) => mergeConversationList(cs, [started]));
+      setActiveId(id);
+    },
+    [convos, openConvo],
+  );
 
-  // Adds / refreshes conversations loaded from elsewhere (the title group chats)
+  // Kept for callers that add conversations from elsewhere
   const mergeConversations = useCallback((incoming: DmConversation[]) => {
-    setConvos(cs => mergeConversationList(cs, incoming));
+    setConvos((cs) => mergeConversationList(cs, incoming));
   }, []);
 
-  // Appends an optimistic message immediately, then flips its status to
-  // "delivered" after a delay — a stand-in for a real send round-trip.
-  // The delayed update captures `activeId` from this closure; if the
-  // dependency array below is wrong, it'll flip the wrong conversation's
-  // message after the user switches threads.
-  const sendMessage = useCallback((text: string, opts?: { replyToMessageId?: string }) => {
-    if (!text.trim() || !activeId) return null;
+  // Text, photos and / or a voice message: shown straight away as "sending", then saved
+  const sendMessage = useCallback(
+    (text: string, opts?: SendOptions) => {
+      if (!hasContent(text, opts) || !activeId || !authId) return null;
 
-    const newMsg = buildMessage(authId, text, opts);
+      const convoId = activeId;
+      const newMsg = { ...buildMessage(authId, text, opts), id: crypto.randomUUID() };
+      setConvos((cs) => updateConversationById(cs, convoId, (c) => appendMessage(c, newMsg)));
 
-    setConvos(cs => updateConversationById(cs, activeId, (c) => appendMessage(c, newMsg)));
+      void dmsApi.sendMessage(convoId, newMsg.id, text, opts).then(({ error }) => {
+        setConvos((cs) => updateConversationById(cs, convoId, (c) => updateMessageStatus(c, newMsg.id, error ? "failed" : "delivered")));
+      });
+      return newMsg;
+    },
+    [activeId, authId],
+  );
 
-    setTimeout(() => {
-      setConvos(cs => updateConversationById(cs, activeId, (c) => updateMessageStatus(c, newMsg.id, "delivered")));
-    }, 800)
+  const toggleReaction = useCallback(
+    (convoId: string, msgId: string, emoji: string) => {
+      if (!authId) return;
+      const message = convos.find((c) => c.id === convoId)?.messages.find((m) => m.id === msgId);
+      const on = !message?.reactions?.some((r) => r.emoji === emoji && r.userIds.includes(authId));
+      setConvos((cs) => updateConversationById(cs, convoId, (c) => toggleMessageReaction(c, msgId, emoji, authId)));
+      void dmsApi.setReaction(msgId, emoji, on);
+    },
+    [authId, convos],
+  );
 
-    return newMsg;
-  }, [activeId, authId]);
+  const togglePin = useCallback(
+    (convoId: string) => {
+      const isPinned = !convos.find((c) => c.id === convoId)?.isPinned;
+      setConvos((cs) => updateConversationById(cs, convoId, (c) => ({ ...c, isPinned })));
+      void dmsApi.saveSettings(convoId, { isPinned });
+    },
+    [convos],
+  );
 
-  const toggleReaction = useCallback((convoId: string, msgId: string, emoji: string) => {
-    setConvos(cs => updateConversationById(cs, convoId, (c) => toggleMessageReaction(c, msgId, emoji, authId)))
-  }, [authId]);
-
-  const togglePin = useCallback((convoId: string) => {
-    setConvos(cs => updateConversationById(cs, convoId, (c) => ({ ...c, isPinned: !c.isPinned })));
-  }, [])
-
-  const toggleMute = useCallback((convoId: string) => {
-    setConvos(cs => updateConversationById(cs, convoId, (c) => ({ ...c, isMuted: !c.isMuted })));
-  }, [])
+  const toggleMute = useCallback(
+    (convoId: string) => {
+      const isMuted = !convos.find((c) => c.id === convoId)?.isMuted;
+      setConvos((cs) => updateConversationById(cs, convoId, (c) => ({ ...c, isMuted })));
+      void dmsApi.saveSettings(convoId, { isMuted });
+    },
+    [convos],
+  );
 
   return {
     // state
+    authId: me,
+    loading,
     sortedConvos,
-    activeId, active,
+    activeId,
+    active,
     totalUnread,
     // helper
-    otherUser, convoName,
+    otherUser,
+    convoName,
     // actions
-    openConvo, openDirectWith, mergeConversations, sendMessage, toggleReaction, togglePin, toggleMute
-  }
+    openConvo,
+    openDirectWith,
+    mergeConversations,
+    sendMessage,
+    toggleReaction,
+    togglePin,
+    toggleMute,
+  };
 }

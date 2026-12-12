@@ -5,8 +5,8 @@ import TimeSelect from "../../availability/components/TimeSelect";
 import type { PersonAvailability } from "../../availability/types";
 import { hasAvailability } from "../../availability/utils";
 import { useEventForm } from "../hooks";
-import { EVENT_KIND_LABELS, MAX_EVENT_DESCRIPTION, MAX_EVENT_LOCATION, MAX_EVENT_TITLE } from "../mockData";
-import type { AudienceKind, EventInput, EventKind } from "../types";
+import { MAX_EVENT_DESCRIPTION, MAX_EVENT_LOCATION, MAX_EVENT_TITLE } from "../mockData";
+import type { AudienceKind, EventInput } from "../types";
 import { audiencePeople, eventError, nameList, teamOptions, unavailablePeople } from "../utils";
 
 interface EventFormProps {
@@ -28,7 +28,7 @@ const AUDIENCES: { id: AudienceKind; label: string }[] = [
 ];
 
 /**
- * New event or meeting: type, title, date and time, location, who's invited
+ * New meeting: title, date and time, location, who's invited
  * (everyone, a team, or specific people) and details. While filling it in, it
  * warns who isn't available at that time, from their availability.
  */
@@ -67,21 +67,7 @@ export default function EventForm({ people, invite, today, onSave, onCancel }: E
     };
 
   return (
-    <div role="group" aria-label="New event or meeting" className={cn(formPanelClass, "gap-3.5")}>
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Type">
-        {(Object.keys(EVENT_KIND_LABELS) as EventKind[]).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="radio"
-            aria-checked={form.kind === k}
-            onClick={() => form.setKind(k)}
-            className={cn(toggleChipClass(form.kind === k), "bg-white px-3 py-1.5 text-sm")}>
-            {EVENT_KIND_LABELS[k]}
-          </button>
-        ))}
-      </div>
-
+    <div role="group" aria-label="New meeting" className={cn(formPanelClass, "gap-3.5")}>
       <div>
         <label htmlFor="event-title" className={labelClass}>
           Title
@@ -91,7 +77,7 @@ export default function EventForm({ people, invite, today, onSave, onCancel }: E
           value={form.title}
           maxLength={MAX_EVENT_TITLE}
           onChange={(e) => edit(form.setTitle)(e.target.value)}
-          placeholder={form.kind === "meeting" ? "e.g. Sprint planning" : "e.g. Lunch & Learn: Design systems"}
+          placeholder="e.g. Sprint planning"
           className={cn(inputClass, "w-full")}
         />
       </div>
@@ -138,7 +124,7 @@ export default function EventForm({ people, invite, today, onSave, onCancel }: E
               type="button"
               aria-pressed={form.audienceKind === a.id}
               onClick={() => edit(form.setAudienceKind)(a.id)}
-              className={cn(toggleChipClass(form.audienceKind === a.id), "bg-white px-3 py-1.5 text-sm")}>
+              className={cn(toggleChipClass(form.audienceKind === a.id), "bg-surface px-3 py-1.5 text-sm")}>
               {a.label}
             </button>
           ))}
@@ -160,7 +146,7 @@ export default function EventForm({ people, invite, today, onSave, onCancel }: E
         )}
 
         {form.audienceKind === "people" && (
-          <div className="mt-2 rounded-card border bg-white">
+          <div className="mt-2 rounded-card border bg-surface">
             <input
               type="search"
               aria-label="Find people to invite"
@@ -237,11 +223,11 @@ export default function EventForm({ people, invite, today, onSave, onCancel }: E
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted">Everyone invited gets it in Announcements and on their calendar.</p>
         <div className="flex gap-2">
-          <button type="button" onClick={onCancel} className="rounded-lg border bg-white px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
+          <button type="button" onClick={onCancel} className="rounded-lg border bg-surface px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
             Cancel
           </button>
           <button type="button" onClick={save} disabled={busy} className={cn(primaryButtonClass, "py-1.5")}>
-            {busy ? "Adding…" : `Add ${EVENT_KIND_LABELS[form.kind].toLowerCase()}`}
+            {busy ? "Adding…" : "Add meeting"}
           </button>
         </div>
       </div>

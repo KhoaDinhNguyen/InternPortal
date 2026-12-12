@@ -1,158 +1,273 @@
-import type { AuthError } from "./supabase.types";
-import type { MockUser } from "../features/login/types";
-import { SEED_FORMS } from "../features/forms/mockData";
-import type { FormAnswers, FormSnapshot, FormTemplate } from "../features/forms/types";
-import { answersErrors, fillPlaceholders, templateErrors } from "../features/forms/utils";
-import { TODAY } from "../features/hoursLog/mockData";
+import type {
+  AssignmentRow,
+  AssignmentStatus,
+  FormAnswers,
+  FormAssignment,
+  FormField,
+  FormRecipient,
+  FormStatement,
+  FormTemplate,
+  FormVariable,
+  FormVariableValues,
+} from "../features/forms/types";
+import { cleanOptions, previewValues, templateErrors } from "../features/forms/utils";
 import type { AwardFormRequest } from "../features/requests/types";
-import { FORMS_KEY, readList, writeList } from "./mockStore";
-import { closeLinkedTasks } from "./priorityTasksApi";
-import { notifyUsers, readRequests, writeRequests } from "./requestsApi";
-import { delay, readSession, readUsers } from "./supabase";
-import { readTitles } from "./titlesApi";
+import { NOT_SIGNED_IN, dbError, fail, fromJson, myId, type Result, toJson } from "./db";
+import type { Database } from "./database.types";
+import { loadPeople, nameOf, type Person } from "./directory";
+import { changed } from "./live";
+import { toRequest } from "./requestsApi";
+import { supabaseClient } from "./supabaseClient";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
+type TemplateRow = Database["public"]["Tables"]["form_templates"]["Row"];
+type AssignmentDbRow = Database["public"]["Tables"]["form_assignments"]["Row"];
 
-const readForms = () => readList<FormTemplate>(FORMS_KEY, SEED_FORMS);
-const displayName = (u: MockUser) => u.profile?.name || u.email;
+const adminOnly = () => fail("Only admins can manage forms", 403);
 
-function signedIn() {
-  const session = readSession();
-  return (session && readUsers().find((u) => u.id === session.user.id)) || null;
+const toTemplate = (f: TemplateRow): FormTemplate => ({
+  id: f.id,
+  name: f.name,
+  heading: f.heading,
+  subheading: f.subheading,
+  message: f.message,
+  variables: fromJson<FormVariable[]>(f.variables),
+  fields: fromJson<FormField[]>(f.fields),
+  statements: fromJson<FormStatement[]>(f.statements),
+  signatureNote: f.signature_note,
+  updatedAt: f.updated_at,
+});
+
+const toAssignment = (a: AssignmentDbRow, people: Map<string, Person>): FormAssignment => ({
+  id: a.id,
+  template: fromJson<FormTemplate>(a.template),
+  values: fromJson<FormVariableValues>(a.variable_values),
+  userId: a.user_id,
+  userName: nameOf(people, a.user_id),
+  userEmail: people.get(a.user_id)?.email ?? "",
+  assignedAt: a.assigned_at,
+  assignedByName: nameOf(people, a.assigned_by, "Admin"),
+});
+
+async function isAdmin() {
+  const meId = await myId();
+  if (!meId) return false;
+  return (await loadPeople()).get(meId)?.role === "admin";
+}
+
+/** Form submissions (requests) for some sent forms, newest first */
+async function submissionsFor(assignmentIds: string[]) {
+  if (assignmentIds.length === 0) return [];
+  const { data } = await supabaseClient
+    .from("requests")
+    .select("*")
+    .eq("type", "form")
+    .in("assignment_id", assignmentIds)
+    .order("submitted_at", { ascending: false });
+  return data ?? [];
+}
+
+/** Sent forms with their latest submission's status (or "not_submitted"), newest first */
+async function withStatus(rows: AssignmentDbRow[]): Promise<AssignmentRow[]> {
+  const [people, submissions] = await Promise.all([loadPeople(), submissionsFor(rows.map((r) => r.id))]);
+  return rows
+    .map((a) => {
+      const latest = submissions.find((s) => s.assignment_id === a.id);
+      return {
+        ...toAssignment(a, people),
+        status: (latest?.status ?? "not_submitted") as AssignmentStatus,
+        submittedAt: latest?.submitted_at,
+      };
+    })
+    .sort((a, b) => b.assignedAt.localeCompare(a.assignedAt));
 }
 
 /** Fields an admin edits; id is omitted for a new form */
-export type FormDraft = Omit<FormTemplate, "id" | "version" | "updatedAt"> & { id?: string };
+export type FormDraft = Omit<FormTemplate, "id" | "updatedAt"> & { id?: string };
 
-/** Admin only: every award form, sorted by name */
+/** Admin only: every award form template, sorted by name */
 async function listForms(): Promise<Result<FormTemplate[]>> {
-  await delay(150);
-  if (signedIn()?.role !== "admin") return { data: [], error: fail("Only admins can manage forms", 403) };
-  return { data: [...readForms()].sort((a, b) => a.name.localeCompare(b.name)), error: null };
+  if (!(await isAdmin())) return { data: [], error: adminOnly() };
+  const { data, error } = await supabaseClient.from("form_templates").select("*").order("name");
+  if (error) return { data: [], error: dbError(error) };
+  return { data: (data ?? []).map(toTemplate), error: null };
+}
+
+/** Admin only: creates or updates a template. Forms already sent keep the copy they were sent with. */
+async function saveForm(draft: FormDraft): Promise<Result<FormTemplate | null>> {
+  const meId = await myId();
+  if (!(await isAdmin()) || !meId) return { data: null, error: adminOnly() };
+
+  const problems = templateErrors(draft);
+  if (problems.length) return { data: null, error: fail(problems[0]) };
+
+  const row = {
+    name: draft.name.trim(),
+    heading: draft.heading.trim(),
+    subheading: draft.subheading.trim(),
+    message: draft.message,
+    variables: toJson(
+      draft.variables.map((v) => ({
+        ...v,
+        key: v.key.trim().toLowerCase(),
+        label: v.label.trim(),
+        options: v.type === "dropdown" ? cleanOptions(v.options) : [],
+      })),
+    ),
+    fields: toJson(draft.fields.map((f) => ({ id: f.id, label: f.label.trim(), required: f.required }))),
+    statements: toJson(draft.statements.map((s) => ({ ...s, text: s.text.trim() }))),
+    signature_note: draft.signatureNote,
+  };
+
+  const saved = draft.id
+    ? await supabaseClient.from("form_templates").update(row).eq("id", draft.id).select().maybeSingle()
+    : await supabaseClient
+        .from("form_templates")
+        .insert({ ...row, created_by: meId })
+        .select()
+        .single();
+  if (saved.error) return { data: null, error: dbError(saved.error) };
+  if (!saved.data) return { data: null, error: fail("Form not found", 404) };
+  changed("forms");
+  return { data: toTemplate(saved.data), error: null };
+}
+
+/** Admin only: deletes a template. Forms already sent from it keep their own copy. */
+async function deleteForm(id: string): Promise<Result<null>> {
+  if (!(await isAdmin())) return { data: null, error: adminOnly() };
+  const { data, error } = await supabaseClient.from("form_templates").delete().eq("id", id).select("id");
+  if (error) return { data: null, error: dbError(error) };
+  if (!data?.length) return { data: null, error: fail("Form not found", 404) };
+  changed("forms");
+  return { data: null, error: null };
+}
+
+/** Admin only: who a form can be sent to (everyone but admins), sorted by name */
+async function listRecipients(): Promise<Result<FormRecipient[]>> {
+  if (!(await isAdmin())) return { data: [], error: adminOnly() };
+  const people = await loadPeople();
+  return {
+    data: [...people.values()]
+      .filter((p) => p.role !== null && p.role !== "admin")
+      .map((p) => ({ id: p.id, name: p.name, email: p.email, titleId: p.titleId }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    error: null,
+  };
+}
+
+/** Admin only: every sent form with where it's at, newest first */
+async function listAssignments(): Promise<Result<AssignmentRow[]>> {
+  if (!(await isAdmin())) return { data: [], error: adminOnly() };
+  const { data, error } = await supabaseClient.from("form_assignments").select("*");
+  if (error) return { data: [], error: dbError(error) };
+  return { data: await withStatus(data ?? []), error: null };
+}
+
+/** The signed-in user's sent forms with where each is at, newest first */
+async function listMyForms(): Promise<Result<AssignmentRow[]>> {
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
+  const { data, error } = await supabaseClient.from("form_assignments").select("*").eq("user_id", meId);
+  if (error) return { data: [], error: dbError(error) };
+  return { data: await withStatus(data ?? []), error: null };
 }
 
 /**
- * Admin only: creates or updates a form. Every save bumps the version, so
- * submissions keep the wording they were signed against.
+ * Admin only: sends a template to each of `userIds` with the admin's variable values.
+ * The server gives each user their own copy, a notice, and a priority task linking to it.
  */
-async function saveForm(draft: FormDraft): Promise<Result<FormTemplate | null>> {
-  await delay(300);
-  if (signedIn()?.role !== "admin") return { data: null, error: fail("Only admins can manage forms", 403) };
-
-  const problems = templateErrors(draft);
-  if (problems.length) return { data: null, error: fail(problems[0], 400) };
-  const titleIds = new Set(readTitles().map((t) => t.id));
-  if (draft.titleIds.some((id) => !titleIds.has(id))) return { data: null, error: fail("That title doesn't exist", 400) };
-
-  const forms = readForms();
-  const existing = draft.id ? forms.find((f) => f.id === draft.id) : undefined;
-  if (draft.id && !existing) return { data: null, error: fail("Form not found", 404) };
-
-  const saved: FormTemplate = {
-    ...draft,
-    id: existing?.id ?? `form-${crypto.randomUUID().slice(0, 8)}`,
-    name: draft.name.trim(),
-    awardName: draft.awardName.trim(),
-    amount: draft.amount.trim(),
-    fields: draft.fields.map((f) => ({ ...f, label: f.label.trim() })),
-    statements: draft.statements.map((s) => ({ ...s, text: s.text.trim() })),
-    version: (existing?.version ?? 0) + 1,
-    updatedAt: new Date().toISOString(),
-  };
-  writeList(FORMS_KEY, existing ? forms.map((f) => (f.id === saved.id ? saved : f)) : [...forms, saved]);
-  return { data: saved, error: null };
+async function assignForm(formId: string, userIds: string[], values: FormVariableValues): Promise<Result<FormAssignment[]>> {
+  const { data, error } = await supabaseClient.rpc("assign_form", {
+    p_template: formId,
+    p_user_ids: [...new Set(userIds)],
+    p_values: toJson(values),
+  });
+  if (error) return { data: [], error: dbError(error) };
+  changed("formAssignments", "priorityTasks");
+  const people = await loadPeople();
+  return { data: (data ?? []).map((a) => toAssignment(a, people)), error: null };
 }
 
-/** A form plus the signed-in user's latest submission of it */
+/** A form to show: a sent form, or (for admins) a template preview */
 export interface FormForMe {
   form: FormTemplate;
-  /** Admins can open any form as a read-only preview */
+  /** Filled in for {{key}} placeholders */
+  values: FormVariableValues;
+  /** The sent form, or null for a template preview */
+  assignmentId: string | null;
+  /** Who the form was sent to; null for a template preview */
+  recipient: { name: string; email: string } | null;
+  /** Admins see forms read-only */
   preview: boolean;
   submission: AwardFormRequest | null;
 }
 
-/** Opens a form: for users holding one of its titles, or as a preview for admins */
-async function getForm(id: string): Promise<Result<FormForMe | null>> {
-  await delay(200);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
+/** Opens a sent form: for the user it was sent to, or as a read-only preview for admins */
+async function getForm(assignmentId: string): Promise<Result<FormForMe | null>> {
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
+  if (!/^[0-9a-f-]{36}$/i.test(assignmentId)) return { data: null, error: fail("This form doesn't exist", 404) };
 
-  const form = readForms().find((f) => f.id === id);
-  if (!form) return { data: null, error: fail("This form doesn't exist", 404) };
+  const { data: sent, error } = await supabaseClient.from("form_assignments").select("*").eq("id", assignmentId).maybeSingle();
+  if (error) return { data: null, error: dbError(error) };
+  if (!sent) return { data: null, error: fail("This form doesn't exist", 404) };
 
-  const preview = me.role === "admin";
-  if (!preview && !(me.titleId && form.titleIds.includes(me.titleId))) {
-    return { data: null, error: fail("This form isn't assigned to you", 403) };
-  }
+  const people = await loadPeople();
+  const preview = people.get(meId)?.role === "admin";
+  if (!preview && sent.user_id !== meId) return { data: null, error: fail("This form wasn't sent to you", 403) };
 
-  const submission =
-    readRequests()
-      .filter((r): r is AwardFormRequest => r.type === "form" && r.userId === me.id && r.form.formId === id)
-      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0] ?? null;
+  const assignment = toAssignment(sent, people);
+  const latest = (await submissionsFor([sent.id])).find((r) => r.user_id === sent.user_id);
+  const submission = latest ? toRequest(latest, people) : null;
 
-  return { data: { form, preview, submission }, error: null };
+  return {
+    data: {
+      form: assignment.template,
+      values: assignment.values,
+      assignmentId: sent.id,
+      recipient: { name: assignment.userName, email: assignment.userEmail },
+      preview,
+      submission: submission?.type === "form" ? submission : null,
+    },
+    error: null,
+  };
+}
+
+/** Admin only: a template as awardees will see it, each variable shown as [Its label] */
+async function previewForm(formId: string): Promise<Result<FormForMe | null>> {
+  if (!(await isAdmin())) return { data: null, error: adminOnly() };
+  const { data, error } = await supabaseClient.from("form_templates").select("*").eq("id", formId).maybeSingle();
+  if (error) return { data: null, error: dbError(error) };
+  if (!data) return { data: null, error: fail("This form doesn't exist", 404) };
+  const form = toTemplate(data);
+  return { data: { form, values: previewValues(form), assignmentId: null, recipient: null, preview: true, submission: null }, error: null };
 }
 
 /**
- * Sends a filled-in form for admin review (it shows up in Request History).
- * Admins are notified, and the user's priority tasks linking to this form close.
- * A rejected form can be sent again; a pending or approved one can't.
+ * Sends a filled-in form for admin review. The server checks the answers and builds the
+ * signed wording itself from the sent copy, so the browser can't change what was agreed to.
  */
-async function submitForm(id: string, answers: FormAnswers): Promise<Result<AwardFormRequest | null>> {
-  await delay(300);
-  const me = signedIn();
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-  if (me.role === "admin") return { data: null, error: fail("Admins can preview forms but not submit them", 403) };
-
-  const form = readForms().find((f) => f.id === id);
-  if (!form) return { data: null, error: fail("This form doesn't exist", 404) };
-  if (!(me.titleId && form.titleIds.includes(me.titleId))) return { data: null, error: fail("This form isn't assigned to you", 403) };
-
-  const requests = readRequests();
-  const active = requests.find(
-    (r) => r.type === "form" && r.userId === me.id && r.form.formId === id && r.status !== "rejected",
-  );
-  if (active) {
-    return { data: null, error: fail(active.status === "pending" ? "You already sent this form; it's waiting for review" : "This form was already approved", 409) };
-  }
-
-  const problems = answersErrors(form, answers);
-  if (problems.length) return { data: null, error: fail(problems[0], 400) };
-
-  const name = displayName(me);
-  const fill = (text: string) => fillPlaceholders(text, form, name);
-  const snapshot: FormSnapshot = {
-    formId: form.id,
-    formName: form.name,
-    version: form.version,
-    header: fill(form.message),
-    fields: form.fields.map((f) => ({ label: f.label, type: f.type, required: f.required, value: (answers.values[f.id] ?? "").trim() })),
-    statements: form.statements.map((s) => ({ text: fill(s.text), required: s.required, accepted: !!answers.accepted[s.id] })),
-    signatureNote: form.signatureNote,
-    signature: answers.signature.trim().replace(/\s+/g, " "),
-    signedOn: TODAY,
-  };
-
-  const request: AwardFormRequest = {
-    id: crypto.randomUUID(),
-    type: "form",
-    userId: me.id,
-    userEmail: me.email,
-    userName: name,
-    submittedAt: new Date().toISOString(),
-    status: "pending",
-    form: snapshot,
-  };
-  writeRequests([...requests, request]);
-
-  notifyUsers(
-    readUsers().filter((u) => u.role === "admin").map((u) => u.id),
-    { kind: "formSubmitted", title: `${name} submitted an award form`, body: `${form.name} is waiting for your review.` },
-  );
-  closeLinkedTasks(me.id, `/forms/${form.id}`, `${name} (form submitted)`);
-
-  return { data: request, error: null };
+async function submitForm(assignmentId: string, answers: FormAnswers): Promise<Result<AwardFormRequest | null>> {
+  const { data, error } = await supabaseClient.rpc("submit_form", {
+    p_assignment: assignmentId,
+    p_values: toJson(answers.values),
+    p_accepted: toJson(answers.accepted),
+    p_signature: answers.signature,
+  });
+  if (error || !data) return { data: null, error: dbError(error) ?? fail("Could not send the form") };
+  changed("requests", "formAssignments");
+  const request = toRequest(data, await loadPeople());
+  return { data: request.type === "form" ? request : null, error: null };
 }
 
-export const formsApi = { listForms, saveForm, getForm, submitForm };
+export const formsApi = {
+  listForms,
+  saveForm,
+  deleteForm,
+  listRecipients,
+  listAssignments,
+  listMyForms,
+  assignForm,
+  getForm,
+  previewForm,
+  submitForm,
+};

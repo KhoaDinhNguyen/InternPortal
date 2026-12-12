@@ -1,5 +1,5 @@
 import { useActionState, useEffect, useRef, useState } from "react";
-import { supabase } from "../../lib/supabase";
+import { authApi } from "../../lib/authApi";
 import type { DemoAccount, LoginField, LoginState } from "./types";
 import { NO_LOGIN_ERROR, loginInputError } from "./utils";
 
@@ -20,11 +20,8 @@ export function useLoginForm() {
     const invalid = loginInputError(email, password);
     if (invalid) return invalid;
 
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (!error) return NO_LOGIN_ERROR;
-    return error.status === 403
-      ? { field: "email", message: "This account hasn't been activated yet. Ask your program administrator to activate it." }
-      : { field: "password", message: "Incorrect email or password." };
+    const outcome = await authApi.signIn(email, password);
+    return outcome.field ? outcome : NO_LOGIN_ERROR;
   }, NO_LOGIN_ERROR);
 
   // After a failed attempt, put the cursor in the field to fix
@@ -67,3 +64,36 @@ export function useLoginForm() {
 
 /** The form state without its input refs (those are passed to the inputs separately) */
 export type LoginFormStore = Omit<ReturnType<typeof useLoginForm>, "emailRef" | "passwordRef">;
+
+/** Forgot password: sends the reset link; always shows the same message, account or not */
+export function useForgotPassword() {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  async function submit(e: React.SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const invalid = loginInputError(email, "-");
+    if (invalid) return setError(invalid.message);
+
+    setSending(true);
+    const { error: failed } = await authApi.sendPasswordReset(email);
+    setSending(false);
+    if (failed) return setError(failed.message);
+    setError("");
+    setSent(true);
+  }
+
+  return {
+    email,
+    setEmail: (value: string) => {
+      setEmail(value);
+      setError("");
+    },
+    error,
+    sent,
+    sending,
+    submit,
+  };
+}

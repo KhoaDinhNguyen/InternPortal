@@ -28,4 +28,6 @@ export interface InternConfig extends InternRequirements {
   /** Name of the admin-chosen title, "" when none */
   title: string;
   department: string;
+  /** Read only: reserved hours the person can still use (earned over their weekly requirement) */
+  reservedHours: number;
 }

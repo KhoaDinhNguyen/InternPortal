@@ -22,7 +22,7 @@ export default function MessageReactions({ reactions, onToggle, authId }: Messag
             onClick={() => onToggle(r.emoji)}
             className={cn(
               "flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
-              mine ? "border-primary bg-primary-light" : "bg-white",
+              mine ? "border-primary bg-primary-light" : "bg-surface",
             )}>
             {r.emoji} <span>{r.count}</span>
           </button>

@@ -99,7 +99,7 @@ export default function EntryList<T extends { id: string }>({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={close} className="rounded-lg border bg-white px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
+          <button type="button" onClick={close} className="rounded-lg border bg-surface px-3.5 py-1.5 text-sm font-semibold transition-colors hover:bg-hover">
             Cancel
           </button>
           <button type="button" onClick={confirm} className={cn(primaryButtonClass, "py-1.5")}>
@@ -125,7 +125,7 @@ export default function EntryList<T extends { id: string }>({
             editing && !editing.isNew && editing.item.id === item.id ? (
               <li key={item.id}>{editor(editing)}</li>
             ) : (
-              <li key={item.id} className="flex items-start gap-3 rounded-card border bg-white px-3.5 py-3">
+              <li key={item.id} className="flex items-start gap-3 rounded-card border bg-surface px-3.5 py-3">
                 <div className="min-w-0 flex-1 text-sm">{renderSummary(item)}</div>
                 <button
                   type="button"

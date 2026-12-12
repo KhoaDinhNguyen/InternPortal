@@ -76,7 +76,7 @@ export default function TagPicker({ id, label, options, value, onChange, placeho
       <div className="relative">
         <div
           className={cn(
-            "flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border bg-white px-2 py-1.5 transition-colors focus-within:border-primary",
+            "flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border bg-surface px-2 py-1.5 transition-colors focus-within:border-primary",
             error && "border-red-200",
           )}>
           {value.map((tag) => (
@@ -134,7 +134,7 @@ export default function TagPicker({ id, label, options, value, onChange, placeho
             id={listId}
             role="listbox"
             aria-label={label}
-            className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-card border bg-white py-1 shadow-lg">
+            className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-card border bg-surface py-1 shadow-lg">
             {items.map((item, i) => {
               const isTyped = canAddTyped && i === items.length - 1;
               return (

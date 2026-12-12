@@ -1,221 +1,242 @@
-import type { AuthError } from "./supabase.types";
-import type { MockUser } from "../features/login/types";
-import { MAX_TITLE_LENGTH, SEED_GROUP_CHATS, SEED_TITLES } from "../features/titles/mockData";
-import type { DirectoryPerson, GroupChat, MemberProfile, MyGroupChat, MyTeam, Title, TitleMember, TitleWithCount } from "../features/titles/types";
-import { GROUP_CHATS_KEY, TITLES_KEY, readList, writeList } from "./mockStore";
-import { delay, readSession, readUsers } from "./supabase";
+import { MAX_TITLE_LENGTH } from "../features/titles/mockData";
+import type { DirectoryPerson, MemberProfile, MyGroupChat, MyTeam, Title, TitleMember, TitleWithCount } from "../features/titles/types";
+import type { Certificate, Education, Job } from "../features/profile/types";
+import { toPaymentInfo } from "./authApi";
+import { NOT_SIGNED_IN, dbError, fail, fromJson, myId, type Result } from "./db";
+import { avatarUrls, loadPeople, type Person } from "./directory";
+import { changed } from "./live";
+import { supabaseClient } from "./supabaseClient";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
-const isAdmin = () => readSession()?.user.role === "admin";
-const memberName = (u: MockUser) => u.profile?.name || u.email;
+type TitleRow = { id: string; name: string; created_at: string };
+const toTitle = (t: TitleRow): Title => ({ id: t.id, name: t.name, createdAt: t.created_at });
 
-export const readTitles = () => readList<Title>(TITLES_KEY, SEED_TITLES);
-const readChats = () => readList<GroupChat>(GROUP_CHATS_KEY, SEED_GROUP_CHATS);
-
-/** Name of a title id, or "" when there is none */
-export function titleName(titleId: string | null | undefined) {
-  return (titleId && readTitles().find((t) => t.id === titleId)?.name) || "";
+/** Every title, by id (other APIs use it for title names) */
+export async function loadTitles(): Promise<Map<string, Title>> {
+  const { data } = await supabaseClient.from("titles").select("id, name, created_at");
+  return new Map((data ?? []).map((t) => [t.id, toTitle(t)]));
 }
 
-/** Everyone grouped under a title (admins never are) */
-const membersOf = (titleId: string) => readUsers().filter((u) => u.titleId === titleId && u.role !== null && u.role !== "admin");
+/** Name of a title id, or "" */
+export const titleNameIn = (titles: Map<string, Title>, titleId: string | null | undefined) => (titleId && titles.get(titleId)?.name) || "";
 
-/** A title member as the Organization/Team page lists them */
-const toMember = (u: MockUser, meId: string): TitleMember => ({
-  id: u.id,
-  name: memberName(u),
-  email: u.email,
-  role: u.role ?? "intern",
-  department: u.department,
-  hasProfile: !!u.profile,
-  isMe: u.id === meId,
-});
+/** Holds a title (admins never do) */
+const isMemberOf = (p: Person, titleId: string) => p.titleId === titleId && p.role !== null && p.role !== "admin";
 
-/** You first, then by name */
-const byMeThenName = (a: TitleMember, b: TitleMember) => Number(b.isMe) - Number(a.isMe) || a.name.localeCompare(b.name);
+/** People as the Organization/Team page lists them, with their photos */
+async function toMembers(people: Person[], meId: string): Promise<TitleMember[]> {
+  const photos = await avatarUrls(people.map((p) => p.avatarPath));
+  return people
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      email: p.email,
+      role: p.role ?? "intern",
+      department: p.department,
+      hasProfile: p.hasProfile,
+      isMe: p.id === meId,
+      ...(p.avatarPath && photos.has(p.avatarPath) && { avatarUrl: photos.get(p.avatarPath) }),
+    }))
+    .sort((a, b) => Number(b.isMe) - Number(a.isMe) || a.name.localeCompare(b.name));
+}
 
 /** Trimmed name, or why it can't be used (`exceptId` = the title being renamed) */
-function checkName(raw: string, exceptId?: string): { name: string } | { error: AuthError } {
+async function checkName(raw: string, exceptId?: string): Promise<{ name: string } | { error: ReturnType<typeof fail> }> {
   const name = raw.trim().replace(/\s+/g, " ");
-  if (!name) return { error: fail("Enter a title name", 400) };
-  if (name.length > MAX_TITLE_LENGTH) return { error: fail(`Keep the title under ${MAX_TITLE_LENGTH} characters`, 400) };
+  if (!name) return { error: fail("Enter a title name") };
+  if (name.length > MAX_TITLE_LENGTH) return { error: fail(`Keep the title under ${MAX_TITLE_LENGTH} characters`) };
 
-  const taken = readTitles().some((t) => t.id !== exceptId && t.name.toLowerCase() === name.toLowerCase());
+  const titles = await loadTitles();
+  const taken = [...titles.values()].some((t) => t.id !== exceptId && t.name.toLowerCase() === name.toLowerCase());
   if (taken) return { error: fail(`"${name}" already exists`, 409) };
   return { name };
 }
 
 /** Every title, sorted by name, with how many accounts hold it */
 async function listTitles(): Promise<Result<TitleWithCount[]>> {
-  await delay(150);
-  if (!readSession()) return { data: [], error: fail("Not signed in", 401) };
-
-  const users = readUsers();
-  const titles = readTitles()
-    .map((t) => ({ ...t, memberCount: users.filter((u) => u.titleId === t.id && u.role !== "admin").length }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { data: titles, error: null };
+  const [{ data, error }, people] = await Promise.all([
+    supabaseClient.from("titles").select("id, name, created_at").order("name"),
+    loadPeople().catch(() => new Map<string, Person>()),
+  ]);
+  if (error) return { data: [], error: dbError(error) };
+  const all = [...people.values()];
+  return {
+    data: (data ?? []).map((t) => ({ ...toTitle(t), memberCount: all.filter((p) => isMemberOf(p, t.id)).length })),
+    error: null,
+  };
 }
 
-/** Admin only: adds a title and, with it, the title's group chat */
+/** Admin only: adds a title; a trigger creates its group chat */
 async function createTitle(rawName: string): Promise<Result<TitleWithCount | null>> {
-  await delay(300);
-  if (!isAdmin()) return { data: null, error: fail("Only admins can manage titles", 403) };
-
-  const checked = checkName(rawName);
+  const checked = await checkName(rawName);
   if ("error" in checked) return { data: null, error: checked.error };
 
-  const now = new Date().toISOString();
-  const title: Title = { id: `title-${crypto.randomUUID()}`, name: checked.name, createdAt: now };
-  writeList(TITLES_KEY, [...readTitles(), title]);
-  writeList(GROUP_CHATS_KEY, [...readChats(), { id: `chat-${title.id}`, titleId: title.id, createdAt: now }]);
-
-  return { data: { ...title, memberCount: 0 }, error: null };
+  const { data, error } = await supabaseClient.from("titles").insert({ name: checked.name }).select("id, name, created_at").single();
+  if (error) return { data: null, error: error.code === "23505" ? fail(`"${checked.name}" already exists`, 409) : dbError(error) };
+  changed("titles");
+  return { data: { ...toTitle(data), memberCount: 0 }, error: null };
 }
 
 /** Admin only: renames a title; its members and group chat follow because they use the id */
 async function renameTitle(id: string, rawName: string): Promise<Result<Title | null>> {
-  await delay(300);
-  if (!isAdmin()) return { data: null, error: fail("Only admins can manage titles", 403) };
-
-  const titles = readTitles();
-  const title = titles.find((t) => t.id === id);
-  if (!title) return { data: null, error: fail("Title not found", 404) };
-
-  const checked = checkName(rawName, id);
+  const checked = await checkName(rawName, id);
   if ("error" in checked) return { data: null, error: checked.error };
 
-  const renamed = { ...title, name: checked.name };
-  writeList(TITLES_KEY, titles.map((t) => (t.id === id ? renamed : t)));
-  return { data: renamed, error: null };
+  const { data, error } = await supabaseClient.from("titles").update({ name: checked.name }).eq("id", id).select("id, name, created_at").single();
+  if (error) return { data: null, error: error.code === "23505" ? fail(`"${checked.name}" already exists`, 409) : dbError(error) };
+  changed("titles");
+  return { data: toTitle(data), error: null };
+}
+
+/** The title's group chat id (only its members can read it) */
+async function groupChatId(titleId: string) {
+  const { data } = await supabaseClient.from("conversations").select("id").eq("kind", "title_group").eq("title_id", titleId).maybeSingle();
+  return data?.id ?? null;
 }
 
 /** The signed-in user's title, department, group chat and everyone sharing the title */
 async function getMyTeam(): Promise<Result<MyTeam>> {
-  await delay(200);
+  const meId = await myId();
+  const empty: MyTeam = { title: null, department: "", chatId: null, members: [] };
+  if (!meId) return { data: empty, error: NOT_SIGNED_IN };
 
-  const session = readSession();
-  const me = session && readUsers().find((u) => u.id === session.user.id);
-  const empty: MyTeam = { title: null, department: me?.department ?? "", chatId: null, members: [] };
-  if (!me) return { data: empty, error: fail("Not signed in", 401) };
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  const me = people.get(meId);
+  if (!me) return { data: empty, error: NOT_SIGNED_IN };
 
-  const title = me.role !== "admin" && me.titleId ? readTitles().find((t) => t.id === me.titleId) : undefined;
-  if (!title) return { data: empty, error: null };
+  const title = me.role !== "admin" && me.titleId ? titles.get(me.titleId) : undefined;
+  if (!title) return { data: { ...empty, department: me.department }, error: null };
 
-  const members = membersOf(title.id)
-    .map((u) => toMember(u, me.id))
-    .sort(byMeThenName);
-
-  const chatId = readChats().find((c) => c.titleId === title.id)?.id ?? null;
-  return { data: { title, department: me.department, chatId, members }, error: null };
+  const members = await toMembers(
+    [...people.values()].filter((p) => isMemberOf(p, title.id)),
+    meId,
+  );
+  return { data: { title, department: me.department, chatId: await groupChatId(title.id), members }, error: null };
 }
 
-/**
- * Admin only: everyone with the given title, for the Organization/Team page's title picker.
- * Admins aren't in title group chats, so there's no chat id.
- */
+/** Admin only: everyone with the given title (admins aren't in title group chats, so no chat id) */
 async function getTeam(titleId: string): Promise<Result<MyTeam>> {
-  await delay(200);
-
-  const session = readSession();
+  const meId = await myId();
   const empty: MyTeam = { title: null, department: "", chatId: null, members: [] };
-  if (session?.user.role !== "admin") return { data: empty, error: fail("Only admins can browse every title", 403) };
+  if (!meId) return { data: empty, error: NOT_SIGNED_IN };
 
-  const title = readTitles().find((t) => t.id === titleId);
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  if (people.get(meId)?.role !== "admin") return { data: empty, error: fail("Only admins can browse every title", 403) };
+
+  const title = titles.get(titleId);
   if (!title) return { data: empty, error: fail("Title not found", 404) };
 
-  const members = membersOf(title.id)
-    .map((u) => toMember(u, session.user.id))
-    .sort(byMeThenName);
+  const members = await toMembers(
+    [...people.values()].filter((p) => isMemberOf(p, title.id)),
+    meId,
+  );
   return { data: { title, department: "", chatId: null, members }, error: null };
 }
 
-/**
- * Someone's profile as the Organization/Team page shows it (never their payment details).
- * Admins can view anyone with a title; everyone else only people who share their title.
- */
-async function getMemberProfile(userId: string): Promise<Result<MemberProfile | null>> {
-  await delay(200);
-
-  const session = readSession();
-  const users = readUsers();
-  const me = session && users.find((u) => u.id === session.user.id);
-  if (!me) return { data: null, error: fail("Not signed in", 401) };
-
-  const user = users.find((u) => u.id === userId);
-  const isMember = !!user?.titleId && user.role !== null && user.role !== "admin";
-  if (!user || !isMember) return { data: null, error: fail("Profile not found", 404) };
-
-  const sameTitle = me.role !== "admin" && me.titleId === user.titleId;
-  if (me.role !== "admin" && !sameTitle) return { data: null, error: fail("You can only view profiles on your own team", 403) };
-
-  const p = user.profile;
+/** Every admin account: everyone can see who the admins are and message them */
+async function listAdmins(): Promise<Result<TitleMember[]>> {
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
+  const people = await loadPeople();
   return {
-    data: {
-      ...toMember(user, me.id),
-      preferredName: p?.preferredName ?? "",
-      phone: p?.phone ?? "",
-      titleName: titleName(user.titleId),
-      skills: p?.skills ?? [],
-      languages: p?.languages ?? [],
-      education: p?.education ?? [],
-      certificates: p?.certificates ?? [],
-      jobs: p?.jobs ?? [],
-    },
+    data: await toMembers(
+      [...people.values()].filter((p) => p.role === "admin"),
+      meId,
+    ),
     error: null,
   };
 }
 
 /**
- * Everyone you can find in the top-bar search (activated accounts, not you), by name.
- * Says whether you may open their profile (see `getMemberProfile`); otherwise you can message them.
+ * Someone's profile as the Organization/Team page shows it. RLS decides what comes back:
+ * admins see anyone (payment included), everyone else only their own title's members.
  */
+async function getMemberProfile(userId: string): Promise<Result<MemberProfile | null>> {
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
+
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  const me = people.get(meId);
+  const user = people.get(userId);
+  if (!me || !user || !user.titleId || user.role === null || user.role === "admin") {
+    return { data: null, error: fail("Profile not found", 404) };
+  }
+  if (me.role !== "admin" && me.titleId !== user.titleId) {
+    return { data: null, error: fail("You can only view profiles on your own team", 403) };
+  }
+
+  const [details, payment, [member]] = await Promise.all([
+    supabaseClient.from("profile_details").select("*").eq("id", userId).maybeSingle(),
+    me.role === "admin" ? supabaseClient.from("payment_details").select("*").eq("user_id", userId).maybeSingle() : Promise.resolve({ data: null }),
+    toMembers([user], meId),
+  ]);
+  if (details.error) return { data: null, error: dbError(details.error) };
+  const d = details.data;
+  const pay = toPaymentInfo(payment.data);
+
+  return {
+    data: {
+      ...member,
+      preferredName: user.preferredName,
+      phone: d?.phone ?? "",
+      titleName: titleNameIn(titles, user.titleId),
+      skills: d?.skills ?? [],
+      languages: d?.languages ?? [],
+      education: fromJson<Education[]>(d?.education ?? []),
+      certificates: fromJson<Certificate[]>(d?.certificates ?? []),
+      jobs: fromJson<Job[]>(d?.jobs ?? []),
+      ...(pay && { payment: pay }),
+    },
+    error: null,
+  };
+}
+
+/** Everyone you can find in the top-bar search (activated accounts, not you), by name */
 async function listPeople(): Promise<Result<DirectoryPerson[]>> {
-  await delay(120);
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
 
-  const session = readSession();
-  const users = readUsers();
-  const me = session && users.find((u) => u.id === session.user.id);
-  if (!me) return { data: [], error: fail("Not signed in", 401) };
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  const me = people.get(meId);
+  if (!me) return { data: [], error: NOT_SIGNED_IN };
 
-  const people = users
-    .filter((u) => u.id !== me.id && u.role !== null)
-    .map((u): DirectoryPerson => {
-      const hasTitle = !!u.titleId && u.role !== "admin";
+  const list = [...people.values()]
+    .filter((p) => p.id !== meId && p.role !== null)
+    .map((p): DirectoryPerson => {
+      const hasTitle = !!p.titleId && p.role !== "admin";
       return {
-        id: u.id,
-        name: memberName(u),
-        email: u.email,
-        role: u.role ?? "intern",
-        titleId: hasTitle ? u.titleId : null,
-        titleName: hasTitle ? titleName(u.titleId) : "",
-        canViewProfile: hasTitle && (me.role === "admin" || me.titleId === u.titleId),
+        id: p.id,
+        name: p.name,
+        email: p.email,
+        role: p.role ?? "intern",
+        titleId: hasTitle ? p.titleId : null,
+        titleName: hasTitle ? titleNameIn(titles, p.titleId) : "",
+        canViewProfile: hasTitle && (me.role === "admin" || me.titleId === p.titleId),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { data: people, error: null };
+  return { data: list, error: null };
 }
 
-/**
- * Group chats the signed-in user belongs to: the one for their title. Membership
- * comes from the title, so a new account is in it as soon as it's created —
- * whether or not the profile has been filled in yet.
- */
+/** Group chats the signed-in user belongs to: the one for their title */
 async function listMyGroupChats(): Promise<Result<MyGroupChat[]>> {
-  await delay(200);
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
 
-  const session = readSession();
-  const me = session && readUsers().find((u) => u.id === session.user.id);
-  if (!me) return { data: [], error: fail("Not signed in", 401) };
-  if (me.role === "admin" || !me.titleId) return { data: [], error: null };
+  const [people, titles] = await Promise.all([loadPeople(), loadTitles()]);
+  const me = people.get(meId);
+  if (!me || me.role === "admin" || !me.titleId) return { data: [], error: null };
 
-  const title = readTitles().find((t) => t.id === me.titleId);
-  const chat = readChats().find((c) => c.titleId === me.titleId);
+  const title = titles.get(me.titleId);
+  const { data: chat } = await supabaseClient
+    .from("conversations")
+    .select("id, created_at")
+    .eq("kind", "title_group")
+    .eq("title_id", me.titleId)
+    .maybeSingle();
   if (!title || !chat) return { data: [], error: null };
 
-  const members = membersOf(title.id).map((u) => ({ id: u.id, name: memberName(u) }));
-  return { data: [{ id: chat.id, name: title.name, createdAt: chat.createdAt, members }], error: null };
+  const members = [...people.values()].filter((p) => isMemberOf(p, title.id)).map((p) => ({ id: p.id, name: p.name }));
+  return { data: [{ id: chat.id, name: title.name, createdAt: chat.created_at, members }], error: null };
 }
 
-export const titlesApi = { listTitles, createTitle, renameTitle, getMyTeam, getTeam, getMemberProfile, listPeople, listMyGroupChats };
+export const titlesApi = { listTitles, createTitle, renameTitle, getMyTeam, getTeam, listAdmins, getMemberProfile, listPeople, listMyGroupChats };

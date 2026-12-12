@@ -1,7 +1,7 @@
 import ThreadHeader from "./ThreadHeader";
 import MessageComposer from "./MessageComposer";
 import MessageList from "./MessageList";
-import type { DmConversation, DmMessage, DmUser } from "../types";
+import type { DmAttachment, DmConversation, DmMessage, DmUser } from "../types";
 
 interface ThreadPanelProps {
   authId: string;
@@ -21,6 +21,12 @@ interface ThreadPanelProps {
   replyTo: DmMessage | null;
   onCancelReply: () => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  attachments: DmAttachment[];
+  onAddImages: (files: File[]) => void;
+  onAddFiles: (files: File[]) => void;
+  onVoiceMessage: (clip: DmAttachment) => void;
+  onRemoveAttachment: (id: string) => void;
+  attachError: string;
 }
 
 /**
@@ -44,6 +50,12 @@ export default function ThreadPanel({
   replyTo,
   onCancelReply,
   inputRef,
+  attachments,
+  onAddImages,
+  onAddFiles,
+  onVoiceMessage,
+  onRemoveAttachment,
+  attachError,
 }: ThreadPanelProps) {
   if (!active)
     return (
@@ -74,7 +86,9 @@ export default function ThreadPanel({
         bottomRef={bottomRef}
       />
 
+      {/* Keyed by chat: switching chats mid-recording drops the recording instead of carrying it over */}
       <MessageComposer
+        key={active.id}
         authId={authId}
         placeholder={`Message ${name}…`}
         draft={draft}
@@ -83,6 +97,12 @@ export default function ThreadPanel({
         replyTo={replyTo}
         onCancelReply={onCancelReply}
         inputRef={inputRef}
+        attachments={attachments}
+        onAddImages={onAddImages}
+        onAddFiles={onAddFiles}
+        onVoiceMessage={onVoiceMessage}
+        onRemoveAttachment={onRemoveAttachment}
+        attachError={attachError}
       />
     </div>
   );

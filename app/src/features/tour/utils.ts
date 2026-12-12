@@ -1,8 +1,11 @@
 import type { Box, Size, TourStep } from "./types";
 
+/** The blue tour card itself (welcome and steps): `tour` tokens in index.css, so it reads well on light and dark */
+export const tourCardClass = "rounded-card bg-tour text-white shadow-2xl dark:ring-1 dark:ring-white/15";
+
 /** Main button on the blue tour cards (Let's go, Next, Finish): white with text in the cards' blue, square corners */
 export const tourButtonClass =
-  "bg-white px-5 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary-light focus-visible:outline-white";
+  "bg-white px-5 py-2 text-sm font-semibold text-tour transition-colors hover:bg-tour-light focus-visible:outline-white";
 
 /** Back on a step card: white outline on the blue */
 export const tourOutlineButtonClass =

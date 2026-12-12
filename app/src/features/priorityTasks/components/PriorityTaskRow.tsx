@@ -57,6 +57,7 @@ export default function PriorityTaskRow({ task, users, pages, onUpdate, onClose,
             For <span className="font-semibold">{task.userName}</span>
             {task.userName !== task.userEmail && ` (${task.userEmail})`} · created {taskDate(task.createdAt)} by {task.createdByName}
             {task.updatedAt && ` · edited ${taskDate(task.updatedAt)}`}
+            {task.userCanClose && " · the user can close it"}
           </div>
           {!inProgress && task.closedAt && (
             <div className="text-xs text-muted">

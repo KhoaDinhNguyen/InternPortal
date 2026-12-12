@@ -1,8 +1,5 @@
 import { useState } from "react";
 import EmptyState from "@components/EmptyState";
-import { cn } from "@lib/cn";
-import { pillClass } from "@styles/ui";
-import { EVENT_KIND_LABELS } from "../mockData";
 import type { ScheduledEvent } from "../types";
 import { longDayLabel } from "../../availability/utils";
 import { audienceLabel, dateBlock, eventTime } from "../utils";
@@ -16,10 +13,8 @@ interface EventListProps {
   onCancel: (id: string) => Promise<string | null>;
 }
 
-const KIND_CLASSES = { event: "bg-primary-light text-primary", meeting: "bg-tertiary/10 text-tertiary" } as const;
-
 /**
- * Upcoming events and meetings: date, type, time, place, who's invited and who added it.
+ * Upcoming meetings: date, time, place, who's invited and who added it.
  * The person who added one, or an admin, can cancel it (asked to confirm first).
  */
 export default function EventList({ events, myId, isAdmin, onCancel }: EventListProps) {
@@ -32,7 +27,7 @@ export default function EventList({ events, myId, isAdmin, onCancel }: EventList
     setConfirming(null);
   }
 
-  if (events.length === 0) return <EmptyState icon="schedule" message="No upcoming events or meetings" />;
+  if (events.length === 0) return <EmptyState icon="schedule" message="No upcoming meetings" />;
 
   return (
     <>
@@ -50,10 +45,7 @@ export default function EventList({ events, myId, isAdmin, onCancel }: EventList
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={cn(pillClass, KIND_CLASSES[e.kind])}>{EVENT_KIND_LABELS[e.kind].toUpperCase()}</span>
-                  <h3 className="text-sm font-bold">{e.title}</h3>
-                </div>
+                <h3 className="text-sm font-bold">{e.title}</h3>
                 <p className="mt-0.5 text-xs text-muted">
                   <span className="sr-only">{longDayLabel(e.date)}, </span>
                   {eventTime(e)}

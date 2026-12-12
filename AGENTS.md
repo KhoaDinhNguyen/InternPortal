@@ -47,20 +47,30 @@ and the tour no longer matches them.
 
 - React 19 + TypeScript 6 + Vite 8 single-page app, React Router 7, Tailwind CSS 4, React Compiler on.
 - All app code lives in `app/`. Run every npm command from `app/`.
-- There is **no real backend yet**. `src/lib/supabase.ts` is a mock that copies the Supabase API shape
-  and stores data in `localStorage`. Feature data comes from each feature's `mockData.ts`.
-  Do not add the real Supabase SDK or any secret key unless the task asks for it.
-- Client-side role checks (`ProtectedRoute allow={[...]}`) are only a UI aid, not security.
-- Roles: `intern`, `northstar`, `admin`. Demo users are in `src/features/login/mockData.ts`.
+- The backend is **Supabase** (Auth, Postgres with Row-Level Security, Realtime, Storage, Vault,
+  one Edge Function). The app talks to it only through `src/lib/supabaseClient.ts` and the
+  `src/lib/*Api.ts` files. Everything about the database is in `supabase/` (migrations, the
+  `admin-create-user` function, `seed.sql`) and explained in `docs/supabase-setup.md`.
+- Security lives in the database: RLS policies and database functions. Client-side role checks
+  (`ProtectedRoute allow={[...]}`) are only a UI aid.
+- The browser only ever gets the **publishable key**. Never put the service role key, a Resend
+  key or any other secret in `app/`, in a `VITE_*` variable or in a committed file.
+- Roles: `intern`, `intern_leader`, `northstar`, `admin`. One email = one account = one role.
+- Fake data for testing: `npm run dev:mock` runs the app against a local Supabase in Docker filled
+  from `supabase/seed.sql` (demo accounts in `docs/mock-data.md`). `src/lib/supabase.ts`,
+  `src/lib/paymentVault.ts` and the seed arrays in `mockData.ts` files are leftovers from the old
+  browser-only mock: don't build on them.
 - Deployed to Vercel (`app/vercel.json` rewrites all routes to `index.html`).
-- Background and roadmap: `PROJECT_STATUS_HANDOFF.md`.
+- Status, setup checklist and roadmap: `docs/PROJECT_STATUS_HANDOFF.md`. Email: `docs/email-setup.md`.
 
 ## 3. Commands (run from `app/`)
 
 | Command | What it does |
 | --- | --- |
 | `npm install` | Install dependencies |
-| `npm run dev` | Start the dev server |
+| `npm run dev` | Start the dev server (real project from `app/.env.local`) |
+| `npm run dev:mock` | Start the dev server against the local Supabase with fake data (needs Docker) |
+| `npm run mock:reset` | Reapply all migrations and the fake data to the local database |
 | `npm test` | Run the test suite once (Vitest) |
 | `npx vitest run <path>` | Run only the tests for the files you touched |
 | `npm run lint` | ESLint |
@@ -75,8 +85,11 @@ Do not install a test framework on your own unless the task asks for it.
 - Put the test next to the file it tests: `TicketRow.tsx` → `TicketRow.test.tsx`, `utils.ts` → `utils.test.ts`.
 - Test behaviour the user sees (rendered text, roles, clicks, form submit), not implementation details.
   Prefer `getByRole` / `getByLabelText` over test ids.
-- Mock APIs (`src/lib/*Api.ts`) use `localStorage`. Call `localStorage.clear()` in `beforeEach`
-  so tests don't leak state into each other.
+- The APIs (`src/lib/*Api.ts`) call Supabase. In component and hook tests, mock the API module
+  (`vi.mock("@lib/ticketsApi")`) or `@lib/supabaseClient`; never call the real project from a test.
+  Code that still uses `localStorage` (theme, tour): call `localStorage.clear()` in `beforeEach`.
+- Database changes (migrations, policies, functions) are checked against the local stack
+  (`npm run mock:reset`), never against the real project.
 - Components that use `useAuth`, `usePortal`, or React Router need their providers in the test
   (`MemoryRouter`, `AuthProvider`, or a small test wrapper). Reuse a shared wrapper if one exists
   in `src/test/` instead of writing a new one.
@@ -95,10 +108,17 @@ app/src/
     components/        Feature UI
     hooks.ts           State and actions (or hooks/ folder when there are several)
     types.ts           Feature types
-    mockData.ts        Seed data until the backend exists
+    mockData.ts        Constants (labels, limits, options); old seed arrays here are unused
     utils.ts           Pure helpers
-  lib/                 Shared infrastructure: mock supabase, mockStore, mock APIs, cn()
+  lib/                 supabaseClient, one API file per area (*Api.ts), live.ts (Realtime),
+                       directory.ts (names/avatars), db.ts (errors, helpers),
+                       database.types.ts (generated), cn()
   styles/              colors.ts and shared Tailwind class strings (ui.ts)
+
+supabase/
+  migrations/          One file per change, applied in order
+  functions/           Edge Functions (server only; may use the service role key)
+  seed.sql             Fake data for the local stack only
 ```
 
 Rules:
@@ -113,8 +133,20 @@ Rules:
 - **Styling**: Tailwind classes. Reuse class strings from `@styles/ui` and colors from `@styles/colors`.
   Merge classes with `cn()` from `@lib/cn`.
 - **Types**: no `any`. Keep types in the feature's `types.ts`.
-- **Mock APIs** return `{ data, error }` like Supabase does. Keep that shape so swapping in real
-  Supabase later only changes `lib/`.
+- **APIs** live in `src/lib/*Api.ts` and return `{ data, error }`. Components and hooks never call
+  `supabaseClient` directly. After a write, call `changed(<topic>)` from `@lib/live` so other
+  views reload.
+- **Database changes** go in a new migration (`npx supabase migration new <name>`, from the repo
+  root). Never edit a migration that has been pushed; write a new one. Every new table gets RLS
+  and policies; writes with rules go through a `security definer` function with
+  `set search_path = ''`. Add new tables the app listens to to the Realtime publication.
+- **Types:** after a migration, `src/lib/database.types.ts` must match it. Regenerate it
+  (`npx supabase gen types typescript > app/src/lib/database.types.ts` from the repo root with
+  the local stack running: this CLI targets the local stack by default) instead of editing it
+  by hand.
+- **The real project is the developer's:** don't run `supabase db push --remote`,
+  `supabase functions deploy`, `supabase secrets set`, or anything else that changes the live
+  project. Read-only checks need `--read-only`. Give the developer the commands instead.
 - Keep changes focused on the task. Don't rename, move, or reformat unrelated files.
 
 ## 6. When you finish, report

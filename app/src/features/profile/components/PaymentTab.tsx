@@ -1,6 +1,7 @@
 import { cn } from "@lib/cn";
 import { inputClass, labelClass } from "@styles/ui";
 import type { BankAccountType, PaymentDraft, PaymentMethod, ProfileErrors, UpdateDraft } from "../types";
+import { maskDigits } from "../utils";
 import { TextField } from "./FormFields";
 
 const METHODS: { id: PaymentMethod | ""; label: string; hint: string }[] = [
@@ -9,9 +10,14 @@ const METHODS: { id: PaymentMethod | ""; label: string; hint: string }[] = [
   { id: "", label: "Not now", hint: "Add it later" },
 ];
 
-/** Tab 3: how the user gets paid, by Zelle (tag or phone) or bank account */
+/**
+ * Tab 3: how the user gets paid, by Zelle (tag or phone) or bank account. With a bank account
+ * on file, the account number field is for a new number only: blank keeps the saved one.
+ */
 export default function PaymentTab({ payment, update, errors }: { payment: PaymentDraft; update: UpdateDraft; errors: ProfileErrors }) {
   const set = (patch: Partial<PaymentDraft>, clears: Parameters<UpdateDraft>[2]) => update("payment", { ...payment, ...patch }, clears);
+  // The saved account number is never sent back to the browser, only its last 4 digits
+  const onFile = maskDigits(payment.accountLast4);
 
   return (
     <div className="flex flex-col gap-5">
@@ -102,17 +108,26 @@ export default function PaymentTab({ payment, update, errors }: { payment: Payme
             placeholder="9 digits"
             error={errors.routingNumber}
           />
-          <TextField
-            id="pay-account"
-            label="Account number"
-            required
-            inputMode="numeric"
-            autoComplete="off"
-            value={payment.accountNumber}
-            onChange={(accountNumber) => set({ accountNumber }, "accountNumber")}
-            placeholder="4 to 17 digits"
-            error={errors.accountNumber}
-          />
+          <div>
+            <TextField
+              id="pay-account"
+              label={onFile ? "New account number" : "Account number"}
+              required={!onFile}
+              optional={!!onFile}
+              inputMode="numeric"
+              autoComplete="off"
+              aria-describedby={onFile ? "pay-account-on-file" : undefined}
+              value={payment.accountNumber}
+              onChange={(accountNumber) => set({ accountNumber }, "accountNumber")}
+              placeholder="4 to 17 digits"
+              error={errors.accountNumber}
+            />
+            {onFile && (
+              <p id="pay-account-on-file" className="mt-1 text-xs text-muted">
+                On file: {onFile}. Leave blank to keep it.
+              </p>
+            )}
+          </div>
           <div>
             <label htmlFor="pay-account-type" className={labelClass}>
               Account type
@@ -130,7 +145,9 @@ export default function PaymentTab({ payment, update, errors }: { payment: Payme
       )}
 
       <p className="rounded-card bg-hover px-3.5 py-2.5 text-xs text-muted">
-        Request History only shows the last 4 digits of your routing and account numbers.
+        Your account number is stored encrypted. After you save, the portal shows only its last 4 digits, here and in
+        Request History. Admins see the full number only when they need to pay you, and every time they do is logged. You
+        get a notice whenever your payment details change.
       </p>
     </div>
   );

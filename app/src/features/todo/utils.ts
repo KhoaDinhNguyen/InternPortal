@@ -1,5 +1,4 @@
 import type { Ticket } from "../tickets/types";
-import { authUser } from "./mockData";
 import type { Todo } from "./types";
 
 /**
@@ -7,11 +6,11 @@ import type { Todo } from "./types";
  * - Claimed: the intern's own task
  * - Assigned: delegated from the admin / Intern Leader who assigned it
  *
- * The to-do list names the signed-in person `authUser`, so the signed-in
- * user's id (`myId`) maps to that name and their tickets count under "Mine".
+ * The signed-in user's id (`myId`) maps to their own name (`myName`), so their tickets count
+ * under "Mine".
  */
-export function ticketTodos(tickets: Ticket[], myId: string): Todo[] {
-  const nameOf = (id: string | undefined, name: string | undefined) => (id && id === myId ? authUser : name || "Someone");
+export function ticketTodos(tickets: Ticket[], myId: string, myName: string): Todo[] {
+  const nameOf = (id: string | undefined, name: string | undefined) => (id && id === myId ? myName : name || "Someone");
 
   return tickets
     .filter((t) => t.status === "open" && t.assigneeId)
@@ -25,6 +24,8 @@ export function ticketTodos(tickets: Ticket[], myId: string): Todo[] {
         done: false,
         author,
         assignee,
+        assigneeId: t.assigneeId,
+        authorId: t.assignedById ?? t.assigneeId,
         priority: t.urgency,
         delegated: author !== assignee,
       };

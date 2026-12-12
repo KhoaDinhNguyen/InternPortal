@@ -1,7 +1,8 @@
 import BrandMark from "@components/BrandMark";
 import type { UserRole } from "../../login/types";
 import { welcomeText } from "../steps";
-import { tourButtonClass } from "../utils";
+import { cn } from "@lib/cn";
+import { tourButtonClass, tourCardClass } from "../utils";
 import TourCloseButton from "./TourCloseButton";
 
 interface WelcomeCardProps {
@@ -20,7 +21,7 @@ export default function WelcomeCard({ firstName, role, onStart, onClose }: Welco
         aria-modal="true"
         aria-labelledby="tour-welcome-title"
         aria-describedby="tour-welcome-text"
-        className="w-full max-w-md animate-[tour-in_0.2s_ease-out] rounded-card bg-primary p-6 text-white shadow-2xl">
+        className={cn("w-full max-w-md animate-[tour-in_0.2s_ease-out] p-6", tourCardClass)}>
         <div className="flex items-start justify-between gap-3">
           <BrandMark inverse />
           <TourCloseButton onClick={onClose} />

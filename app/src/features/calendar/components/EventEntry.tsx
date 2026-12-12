@@ -23,9 +23,8 @@ export default function EventEntry({ event, removeEvent }: EventEntryProps) {
       ) : (
         <button
           onClick={() => removeEvent(event.id)}
-          title="Remove event"
-          className="rounded-sm px-0.5 text-base leading-none transition-colors hover:text-primary">
-          ×
+          className="rounded-sm px-1 text-xs font-semibold text-muted transition-colors hover:text-primary">
+          Remove
         </button>
       )}
     </div>

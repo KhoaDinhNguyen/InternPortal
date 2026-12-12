@@ -44,7 +44,7 @@ export default function AvailabilityWidget({ availability }: AvailabilityWidgetP
           <DayList days={upcomingDays(availability, today, WIDGET_DAYS)} today={today} />
         ) : (
           <div className="flex flex-col items-start gap-2.5">
-            <p className="text-sm text-muted">Set the hours you can usually work once. They repeat every week.</p>
+            <p className="text-sm text-muted">Set the hours you can usually work once. Next week, and every week after, gets the same hours.</p>
             <Link to="/schedule?tab=availability" className={cn(primaryButtonClass, "py-1.5 text-xs")}>
               Set availability
             </Link>

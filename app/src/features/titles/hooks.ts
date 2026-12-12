@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { TITLES_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import { titlesApi } from "../../lib/titlesApi";
 import type { TitleWithCount } from "./types";
 
@@ -19,7 +19,7 @@ export function useTitles() {
       });
 
     load();
-    return subscribe(TITLES_KEY, load);
+    return subscribe("titles", load);
   }, []);
 
   /** Recounts members, e.g. after an account was created or moved to another title */

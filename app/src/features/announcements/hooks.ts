@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { announcementsApi } from "../../lib/announcementsApi";
-import { ANNOUNCEMENTS_KEY, subscribe } from "../../lib/mockStore";
+import { subscribe } from "../../lib/live";
 import { titlesApi } from "../../lib/titlesApi";
 import type { Announcement, AnnouncementStore, AudienceTeam, NewAnnouncement } from "./types";
 import { audienceTeams } from "./utils";
@@ -8,13 +8,13 @@ import { audienceTeams } from "./utils";
 /**
  * The announcements list (pinned notices first, then the announcements the user can see),
  * which ones are expanded, and whether the user may post.
- * Dismissing hides an announcement for this visit; notices are dismissed for good.
+ * Dismissing hides an announcement or a notice for good.
  */
 export function useAnnouncements(notices: Announcement[] = [], onDismissNotice?: (id: number) => void): AnnouncementStore {
   const [posted, setPosted] = useState<Announcement[]>([]);
   const [canPost, setCanPost] = useState(false);
   const [dismissed, setDismissed] = useState<Set<number>>(new Set());
-  const [openIds, setOpenIds] = useState<Set<number>>(new Set([1]));
+  const [openIds, setOpenIds] = useState<Set<number>>(new Set());
 
   const refresh = useCallback(() => {
     announcementsApi.listMyAnnouncements().then(({ data }) => {
@@ -26,7 +26,7 @@ export function useAnnouncements(notices: Announcement[] = [], onDismissNotice?:
   useEffect(() => {
     refresh();
     // A new announcement from someone else (possibly in another tab) shows up right away
-    return subscribe(ANNOUNCEMENTS_KEY, refresh);
+    return subscribe("announcements", refresh);
   }, [refresh]);
 
   const anns = [...notices, ...posted.filter((a) => !dismissed.has(a.id))];
@@ -52,7 +52,10 @@ export function useAnnouncements(notices: Announcement[] = [], onDismissNotice?:
   /** Remove the announcement from the list */
   function deleteAnn(id: number) {
     if (notices.some((n) => n.id === id)) onDismissNotice?.(id);
-    else setDismissed((s) => new Set([...s, id]));
+    else {
+      setDismissed((s) => new Set([...s, id]));
+      void announcementsApi.dismissAnnouncement(id);
+    }
 
     setOpenIds((s) => {
       const n = new Set(s);

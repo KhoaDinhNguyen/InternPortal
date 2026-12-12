@@ -26,7 +26,13 @@ function avatarColor(name: string) {
   return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
 }
 
-export default function Avatar({ name, size = 22 }: { name: string; size?: number }) {
+/** A person's photo when they've added one, otherwise their initials on a colour picked from their name */
+export default function Avatar({ name, size = 22, src }: { name: string; size?: number; src?: string }) {
+  if (src) {
+    // The name is always shown next to the avatar, so the photo itself is decorative
+    return <img src={src} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
+  }
+
   return (
     // Size and colour come from props/data, so they stay inline
     <div

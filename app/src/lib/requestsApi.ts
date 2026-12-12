@@ -1,226 +1,112 @@
-import type { AuthError } from "./supabase.types";
-import type { MockUser, Profile } from "../features/login/types";
-import type {
-  AwardFormRequest,
-  HoursLogRequest,
-  PortalRequest,
-  ProfileUpdateRequest,
-  ReviewDecision,
-  UserNotification,
-} from "../features/requests/types";
-import { DEMO_INTERN_ID, INITIAL_HOURS } from "../features/hoursLog/mockData";
-import { hoursDigest } from "../features/requests/utils";
-import { NOTIFICATIONS_KEY, REQUESTS_KEY, readList, writeList } from "./mockStore";
-import { delay, readSession, readUsers, writeUsers } from "./supabase";
+import type { Profile, ProfileInput } from "../features/login/types";
+import type { FormSnapshot } from "../features/forms/types";
+import type { NotificationKind, PortalRequest, ProfileUpdateRequest, ReviewDecision, UserNotification } from "../features/requests/types";
+import { authApi } from "./authApi";
+import { NOT_SIGNED_IN, dbError, fail, fromJson, myId, type Result } from "./db";
+import type { Database } from "./database.types";
+import { loadPeople, nameOf, type Person } from "./directory";
+import { changed } from "./live";
+import { supabaseClient } from "./supabaseClient";
 
-type Result<T> = { data: T; error: AuthError | null };
-const fail = (message: string, status: number): AuthError => ({ message, status });
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+type RequestRow = Database["public"]["Tables"]["requests"]["Row"];
 
-export const displayName = (u: MockUser) => u.profile?.name || u.email;
-
-/** Profile requests saved before requests had a `type` */
-type LegacyProfileRequest = Omit<ProfileUpdateRequest, "type"> & { type?: undefined };
-
-/** The demo intern's already-approved hours, used until the first request is saved */
-function seedRequests(): PortalRequest[] {
-  const intern = readUsers().find((u) => u.id === DEMO_INTERN_ID);
-  if (!intern) return [];
-
-  return INITIAL_HOURS.map((log, i) => {
-    const at = new Date(log.date + "T17:00:00").toISOString();
+/** A `requests` row as the app's PortalRequest (profile update, hour log or award form) */
+export function toRequest(r: RequestRow, people: Map<string, Person>): PortalRequest {
+  const base = {
+    id: r.id,
+    userId: r.user_id,
+    userEmail: people.get(r.user_id)?.email ?? "",
+    userName: nameOf(people, r.user_id, people.get(r.user_id)?.email ?? "Former member"),
+    submittedAt: r.submitted_at,
+    status: r.status,
+    ...(r.reviewed_at && { reviewedAt: r.reviewed_at }),
+    ...(r.admin_note && { adminNote: r.admin_note }),
+  };
+  if (r.type === "hours") {
     return {
-      id: `seed-hours-${i + 1}`,
+      ...base,
       type: "hours",
-      userId: intern.id,
-      userEmail: intern.email,
-      userName: displayName(intern),
-      submittedAt: at,
-      status: "approved",
-      reviewedAt: at,
-      log,
+      log: { date: r.work_date ?? "", project: r.project ?? "", description: r.description ?? "", hours: Number(r.hours ?? 0) },
     };
-  });
-}
-
-/** Every request of every type, in the order they were saved */
-export function readRequests(): PortalRequest[] {
-  return readList<PortalRequest | LegacyProfileRequest>(REQUESTS_KEY, seedRequests()).map((r) =>
-    r.type === undefined ? { ...r, type: "profile" } : r,
-  );
-}
-
-export function writeRequests(requests: PortalRequest[]) {
-  writeList(REQUESTS_KEY, requests);
+  }
+  if (r.type === "form") return { ...base, type: "form", form: fromJson<FormSnapshot>(r.form_snapshot) };
+  return { ...base, type: "profile", oldProfile: fromJson<Profile>(r.old_profile), newProfile: fromJson<Profile>(r.new_profile) };
 }
 
 /**
- * Admins get one rolling notice about pending hour logs instead of one per log,
- * naming each intern who is waiting and how many logs they sent.
- * - `reopen` (a new log came in): every admin gets it, even one who dismissed it
- * - otherwise (a log was reviewed): it is only updated for admins who still have it
- * It is removed for everyone once nothing is pending.
+ * Non-admins with a profile: sends the change for approval. A typed bank account number waits
+ * encrypted in Vault; the request keeps only its last 4 digits.
  */
-export function refreshHoursDigest(reopen: boolean) {
-  const pending = readRequests().filter((r): r is HoursLogRequest => r.type === "hours" && r.status === "pending");
-  const digest = hoursDigest(pending);
+async function submitProfileUpdate(newProfile: ProfileInput): Promise<Result<ProfileUpdateRequest | null>> {
+  const meId = await myId();
+  if (!meId) return { data: null, error: NOT_SIGNED_IN };
+  const { data, error } = await authApi.saveMyProfile(newProfile);
+  if (error) return { data: null, error: fail(error.message) };
+  changed("requests");
+  if (data !== "pending") return { data: null, error: null };
 
-  const all = readList<UserNotification>(NOTIFICATIONS_KEY);
-  const rest = all.filter((n) => n.kind !== "hoursPending");
-  // Keep each admin's notice id so the dashboard keeps it expanded / collapsed as it was
-  const current = new Map(all.filter((n) => n.kind === "hoursPending").map((n) => [n.userId, n.id]));
-
-  if (!digest) return writeList(NOTIFICATIONS_KEY, rest);
-
-  const recipients = reopen ? readUsers().filter((u) => u.role === "admin").map((u) => u.id) : [...current.keys()];
-  const createdAt = new Date().toISOString();
-  const base = Date.now() * 1000;
-  const notices: UserNotification[] = recipients.map((userId, i) => ({
-    id: current.get(userId) ?? base + i,
-    userId,
-    kind: "hoursPending",
-    createdAt,
-    ...digest,
-  }));
-
-  writeList(NOTIFICATIONS_KEY, [...rest, ...notices]);
+  const { data: row } = await supabaseClient
+    .from("requests")
+    .select("*")
+    .eq("user_id", meId)
+    .eq("type", "profile")
+    .eq("status", "pending")
+    .maybeSingle();
+  const request = row && toRequest(row, await loadPeople());
+  return { data: request?.type === "profile" ? request : null, error: null };
 }
 
-/** Non-admins call this instead of updateUser once they already have a profile */
-async function submitProfileUpdate(newProfile: Profile): Promise<Result<ProfileUpdateRequest | null>> {
-  await delay(300);
-
-  const session = readSession();
-  const me = session && readUsers().find((u) => u.id === session.user.id);
-  if (!me?.profile) return { data: null, error: fail("Complete your profile first", 400) };
-  if (me.role === "admin") return { data: null, error: fail("Admins update their profile directly", 400) };
-
-  const requests = readRequests();
-  if (requests.some((r) => r.type === "profile" && r.userId === me.id && r.status === "pending")) {
-    return { data: null, error: fail("You already have a profile update waiting for review", 409) };
-  }
-
-  const request: ProfileUpdateRequest = {
-    id: crypto.randomUUID(),
-    type: "profile",
-    userId: me.id,
-    userEmail: me.email,
-    userName: me.profile.name,
-    submittedAt: new Date().toISOString(),
-    status: "pending",
-    oldProfile: me.profile,
-    newProfile,
-  };
-  writeRequests([...requests, request]);
-
-  return { data: request, error: null };
-}
-
-/** Requests of every type. Admins see everyone's; everyone else only their own. Newest first. */
+/** Requests of every type. RLS: admins see everyone's, everyone else only their own. Newest first. */
 async function listRequests(): Promise<Result<PortalRequest[]>> {
-  await delay(200);
-
-  const me = readSession()?.user;
-  if (!me) return { data: [], error: fail("Not signed in", 401) };
-
-  const all = readRequests();
-  const visible = me.role === "admin" ? all : all.filter((r) => r.userId === me.id);
-
-  return { data: visible.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)), error: null };
-}
-
-/** Approving a profile request applies the new profile; both outcomes notify the user */
-function finishProfileReview(req: ProfileUpdateRequest) {
-  if (req.status === "approved") {
-    writeUsers(readUsers().map((u) => (u.id === req.userId ? { ...u, profile: req.newProfile } : u)));
-  }
-
-  const submitted = shortDate(req.submittedAt);
-  const notification: UserNotification = {
-    id: Date.now(),
-    userId: req.userId,
-    kind: req.status === "approved" ? "approved" : "rejected",
-    createdAt: new Date().toISOString(),
-    ...(req.status === "approved"
-      ? {
-        title: "Profile Update Approved",
-        body: `Your profile update request (submitted ${submitted}) has been approved by an administrator. Your profile is now live.`,
-      }
-      : {
-        title: "Profile Update Not Approved",
-        body: `Your profile update request (submitted ${submitted}) was not approved.${req.adminNote ? ` Admin note: "${req.adminNote}"` : " Please contact an administrator for details."
-          }`,
-      }),
-  };
-  writeList(NOTIFICATIONS_KEY, [...readList<UserNotification>(NOTIFICATIONS_KEY), notification]);
-}
-
-/** Keeps notice ids unique when several go out in the same millisecond */
-let noticeSeq = 0;
-
-/** Appends one notice per recipient */
-export function notifyUsers(userIds: string[], notice: Omit<UserNotification, "id" | "userId" | "createdAt">) {
-  const createdAt = new Date().toISOString();
-  const added = [...new Set(userIds)].map((userId) => ({
-    ...notice,
-    id: Date.now() * 1000 + 500 + (noticeSeq++ % 500),
-    userId,
-    createdAt,
-  }));
-  if (added.length) writeList(NOTIFICATIONS_KEY, [...readList<UserNotification>(NOTIFICATIONS_KEY), ...added]);
-}
-
-/** Tells the awardee whether their award form was accepted */
-function finishFormReview(req: AwardFormRequest) {
-  const approved = req.status === "approved";
-  notifyUsers([req.userId], {
-    kind: approved ? "approved" : "rejected",
-    title: approved ? "Award form approved" : "Award form not approved",
-    body: approved
-      ? `Your ${req.form.formName} form has been approved. Thank you!`
-      : `Your ${req.form.formName} form was not approved.${req.adminNote ? ` Admin note: "${req.adminNote}"` : ""} Please open the form again to fix and resubmit it.`,
-  });
+  if (!(await myId())) return { data: [], error: NOT_SIGNED_IN };
+  const [{ data, error }, people] = await Promise.all([
+    supabaseClient.from("requests").select("*").order("submitted_at", { ascending: false }),
+    loadPeople(),
+  ]);
+  if (error) return { data: [], error: dbError(error) };
+  return { data: (data ?? []).map((r) => toRequest(r, people)), error: null };
 }
 
 /**
- * Admin only: approve or reject a pending request of any type.
- * - Profile: approval applies the change, and the user is notified either way
- * - Award form: the awardee is notified either way (a rejected form can be resubmitted)
- * - Hours: approved hours start counting toward the intern's requirements, and
- *   the admins' "waiting for approval" notice is updated
+ * Admin only: approve or reject a pending request of any type. The server applies an approved
+ * profile change, closes the form's priority task and notifies the user.
  */
 async function reviewRequest(id: string, decision: ReviewDecision, note?: string): Promise<Result<PortalRequest | null>> {
-  await delay(300);
-  if (readSession()?.user.role !== "admin") return { data: null, error: fail("Only admins can review requests", 403) };
-
-  const requests = readRequests();
-  const req = requests.find((r) => r.id === id);
-  if (!req || req.status !== "pending") return { data: null, error: fail("Request not found or already reviewed", 404) };
-
-  const reviewed: PortalRequest = {
-    ...req,
-    status: decision,
-    reviewedAt: new Date().toISOString(),
-    adminNote: note?.trim() || undefined,
-  };
-  writeRequests(requests.map((r) => (r.id === id ? reviewed : r)));
-
-  if (reviewed.type === "profile") finishProfileReview(reviewed);
-  else if (reviewed.type === "form") finishFormReview(reviewed);
-  else refreshHoursDigest(false);
-
-  return { data: reviewed, error: null };
+  const { data, error } = await supabaseClient.rpc("review_request", { p_id: id, p_decision: decision, p_note: note ?? "" });
+  if (error || !data) return { data: null, error: dbError(error) ?? fail("Request not found", 404) };
+  changed("requests", "notifications", "priorityTasks", "reserve");
+  return { data: toRequest(data, await loadPeople()), error: null };
 }
 
+/** The signed-in user's notices that haven't been dismissed, oldest first */
 async function listNotifications(): Promise<Result<UserNotification[]>> {
-  await delay(200);
-  const me = readSession()?.user;
-
-  return { data: me ? readList<UserNotification>(NOTIFICATIONS_KEY).filter((n) => n.userId === me.id) : [], error: null };
+  const meId = await myId();
+  if (!meId) return { data: [], error: NOT_SIGNED_IN };
+  const { data, error } = await supabaseClient
+    .from("notifications")
+    .select("*")
+    .eq("user_id", meId)
+    .is("dismissed_at", null)
+    .order("created_at");
+  if (error) return { data: [], error: dbError(error) };
+  return {
+    data: (data ?? []).map((n) => ({
+      id: n.id,
+      userId: n.user_id,
+      kind: n.kind as NotificationKind,
+      title: n.title,
+      body: n.body,
+      createdAt: n.created_at,
+      ...(n.link_label && n.link_to && { link: { label: n.link_label, to: n.link_to } }),
+    })),
+    error: null,
+  };
 }
 
 async function dismissNotification(id: number): Promise<Result<null>> {
-  writeList(NOTIFICATIONS_KEY, readList<UserNotification>(NOTIFICATIONS_KEY).filter((n) => n.id !== id));
+  const { error } = await supabaseClient.from("notifications").update({ dismissed_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { data: null, error: dbError(error) };
+  changed("notifications");
   return { data: null, error: null };
 }
 

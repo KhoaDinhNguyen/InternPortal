@@ -1,13 +1,14 @@
-# InternPortal
+# Lalaforever Portal
 
-Intern portal for LalaForever. One place for interns and the team to see announcements, to-dos,
-hours, calendar events, direct messages, shared docs, quick links and tickets, plus profiles and
-admin tools.
+The portal for Lalaforever interns, NorthStar scholars and admins: dashboard, direct messages,
+hours, schedule, events, forms, tickets, profiles and admin setup, in one place.
 
-> **Prototype status:** there is no real backend yet. Sign-in, users and requests are mocked and
-> saved in your browser's `localStorage`, and most feature data comes from mock files. Don't put
-> real personal data in it. See [PROJECT_STATUS_HANDOFF.md](PROJECT_STATUS_HANDOFF.md) for details
-> and the roadmap.
+- **Front end:** React + TypeScript single-page app in `app/`, deployed on Vercel.
+- **Back end:** Supabase (Auth, Postgres with Row-Level Security, Realtime, Storage, Vault, one
+  Edge Function), defined in `supabase/`.
+
+Project status, the full setup checklist and the roadmap are in
+[docs/PROJECT_STATUS_HANDOFF.md](docs/PROJECT_STATUS_HANDOFF.md).
 
 ## Tech stack
 
@@ -15,85 +16,129 @@ admin tools.
 - Vite 8 (with the React Compiler)
 - React Router 7
 - Tailwind CSS 4
-- Deployed on Vercel
+- Supabase (`@supabase/supabase-js`, Supabase CLI for migrations)
+- Vercel
 
 ## Getting started
 
 ### Requirements
 
-- [Node.js](https://nodejs.org/) **20.19+** or **22.12+** (Vite 8 needs one of these)
-- npm (comes with Node)
+- [Node.js](https://nodejs.org/) **20.19+** or **22.12+** (Vite 8 needs one of these). Check with `node -v`.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), only to run with fake data.
 
-Check your version with `node -v`.
-
-### Run locally
-
-The app lives in the `app/` folder, so run every command from there.
+### Install
 
 ```bash
-git clone https://github.com/KhoaDinhNguyen/CSE360-TeamProject.git
+git clone https://github.com/aJAYGamin/InternPortal.git
 cd InternPortal/app
 npm install
-npm run dev
 ```
 
-Open the URL Vite prints (usually <http://localhost:5173>) and sign in with a demo account below.
-No `.env` file is needed yet.
+Run every npm command from `app/`.
 
-### Demo accounts
+### Option A: run with fake data (recommended for trying things out)
 
-| Email              | Password   | Role      | What to try                                                      |
-| ------------------ | ---------- | --------- | ---------------------------------------------------------------- |
-| `admin@portal.com` | `admin123` | Admin     | Admin page, user roles, review profile requests, intern config   |
-| `maya@portal.com`  | `maya123`  | Intern    | First-time profile setup, then submit profile changes for review |
-| `priya@portal.com` | `priya123` | NorthStar | NorthStar view                                                   |
-| `new@portal.com`   | `new123`   | none      | An account an admin hasn't activated yet                         |
+Start Docker Desktop, then:
 
-These accounts are defined in `app/src/features/login/mockData.ts`.
+```bash
+npm run dev:mock
+```
 
-**Resetting demo data:** changes are saved in `localStorage`. To start fresh, clear the site data
-for `localhost:5173` in your browser (DevTools → Application → Storage → Clear site data).
+This starts a local Supabase in Docker, fills it with demo accounts and data, and opens the app
+on <http://localhost:5173>. The first run downloads the Docker images and takes a few minutes.
+Nothing touches the real database. Details: [docs/mock-data.md](docs/mock-data.md).
+
+| Email | Password | Role |
+| --- | --- | --- |
+| `admin@portal.com` | `admin123` | Admin |
+| `maya@portal.com` | `maya123` | Intern |
+| `lead@portal.com` | `lead123` | Intern Leader |
+| `priya@portal.com` | `priya123` | NorthStar |
+| `new@portal.com` | `new12345` | Intern on first login (onboarding) |
+
+These accounts exist only in the local database.
+
+### Option B: run against the real Supabase project
+
+Create `app/.env.local` (it's gitignored; ask the project owner for the values):
+
+```bash
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key>
+```
+
+Then `npm run dev`. Only the publishable key goes in the front end, never the service role key.
+Accounts are created by an admin in the app (Users page).
 
 ## Scripts
 
 Run from `app/`:
 
-| Command           | What it does                                        |
-| ----------------- | --------------------------------------------------- |
-| `npm run dev`     | Start the dev server with hot reload                |
-| `npm run build`   | Type check and build for production into `app/dist` |
-| `npm run preview` | Serve the production build locally                  |
-| `npm run lint`    | Run ESLint                                          |
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server against the project in `.env.local` |
+| `npm run dev:mock` | Dev server against a local Supabase with fake data |
+| `npm run mock:reset` | Reload the fake data (and any new migrations) into the local database |
+| `npm run mock:stop` | Stop the local Supabase |
+| `npm run build` | Type check and production build into `app/dist` |
+| `npm run preview` | Serve the production build locally |
+| `npm run lint` | ESLint |
 
-Before opening a pull request, make sure `npm run lint` and `npm run build` both pass.
+Before opening a pull request, make sure `npm run lint` and `npm run build` pass.
+
+## Database changes
+
+The schema lives in `supabase/migrations/`; never change the database by hand in the dashboard.
+From the repo root:
+
+```bash
+npx supabase migration new <name>              # create a migration file, then write the SQL
+npm --prefix app run mock:reset                # try it on the local database
+npx supabase db push --remote                  # apply it to the real project
+npx supabase gen types typescript --remote > app/src/lib/database.types.ts
+```
+
+How every table, policy and function works: [docs/supabase-setup.md](docs/supabase-setup.md).
 
 ## Project structure
 
 ```
 InternPortal/
-├── AGENTS.md                   Rules for AI coding agents (read before using one)
-├── PROJECT_STATUS_HANDOFF.md   Feature status, roadmap and open questions
+├── AGENTS.md                Rules for AI coding agents (read before using one)
+├── docs/
+│   ├── PROJECT_STATUS_HANDOFF.md   Status, setup checklist, roadmap, open questions
+│   ├── supabase-setup.md           Database, security and auth guide
+│   ├── email-setup.md              Resend email setup and example emails
+│   └── mock-data.md                Running with fake data
+├── supabase/
+│   ├── config.jsonc         Local Supabase settings
+│   ├── migrations/          Database schema, policies, functions, triggers
+│   ├── functions/           Edge Functions (admin-create-user)
+│   └── seed.sql             Fake data for the local database only
 └── app/
-    ├── vercel.json             Vercel build and SPA route rewrites
+    ├── vercel.json          Vercel build and SPA route rewrites
+    ├── scripts/             mock-env.mjs (used by npm run dev:mock)
     └── src/
-        ├── App.tsx             Route table
-        ├── pages/              One file per route
-        ├── layouts/            Portal shell (header, sidebar) and shared stores
-        ├── components/         Shared UI (cards, modal, badges, icons)
-        ├── features/<name>/    One folder per feature: components/, hooks, types, mockData
-        ├── lib/                Mock Supabase, mock APIs, helpers
-        └── styles/             Colors and shared Tailwind class strings
+        ├── App.tsx          Route table
+        ├── pages/           One file per route
+        ├── layouts/         Portal shell (header, sidebar) and shared stores
+        ├── components/      Shared UI (cards, modal, badges, icons)
+        ├── features/<name>/ One folder per feature: components/, hooks, types, constants
+        ├── lib/             Supabase client, one API file per area, Realtime, helpers
+        └── styles/          Colors and shared Tailwind class strings
 ```
 
 Import aliases: `@components/*`, `@icons/*`, `@lib/*`, `@styles/*` (see `app/vite.config.ts`).
 
 ## Using AI coding agents
 
-If you use an AI agent (Claude Code, Codex, Cursor, Copilot, …), give it [AGENTS.md](AGENTS.md) first.
-In short: agents may not commit, push or merge, and a task isn't done until the tests for every
-component it touched pass and the agent has run them.
+If you use an AI agent (Claude Code, Codex, Cursor, Copilot, …), give it [AGENTS.md](AGENTS.md)
+first. In short: agents may not commit, push or merge, and a task isn't done until its tests
+pass and the agent has run them.
 
 ## Deployment
 
-The app deploys to Vercel from the `app/` folder (`npm run build`, output `dist`).
-`vercel.json` sends every route to `index.html` so refreshing a page like `/hours` works.
+Vercel builds from `app/` (`npm run build`, output `dist`); `vercel.json` sends every route to
+`index.html` so refreshing a page like `/hours` works. Set `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` in the Vercel project settings. Email setup:
+[docs/email-setup.md](docs/email-setup.md).

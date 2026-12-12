@@ -3,11 +3,12 @@ import SkeletonRows from "@components/Skeleton";
 import Avatar from "@icons/Avatar";
 import CloseIcon from "@icons/CloseIcon";
 import { cn } from "@lib/cn";
-import { iconButtonClass, primaryButtonClass } from "@styles/ui";
+import { iconButtonClass, primaryButtonClass, toggleChipClass } from "@styles/ui";
 import { ROLE_BADGE_CLASSES, ROLE_LABELS } from "../../login/mockData";
-import { formatDuration } from "../../profile/utils";
+import { formatDuration, maskDigits } from "../../profile/utils";
+import type { PaymentInfo } from "../../profile/types";
 import type { TitleMember } from "../../titles/types";
-import { useMemberProfile } from "../hooks";
+import { REVEAL_SECONDS, useAccountNumberReveal, useMemberProfile } from "../hooks";
 
 interface MemberProfileModalProps {
   /** The member whose profile is open */
@@ -20,7 +21,7 @@ interface MemberProfileModalProps {
 /**
  * Read-only view of a teammate's profile from the Organization/Team page: name, role,
  * title, department, contact details, skills, languages, education, certificates and
- * experience. Payment details are never shown.
+ * experience. Payment details only reach admins (the API leaves them out for everyone else).
  */
 export default function MemberProfileModal({ member, onClose, onMessage }: MemberProfileModalProps) {
   const { profile, error, loading } = useMemberProfile(member.id);
@@ -29,14 +30,14 @@ export default function MemberProfileModal({ member, onClose, onMessage }: Membe
   return (
     <Modal onClose={onClose} widthClass="max-w-xl" label={`${member.name}'s profile`}>
       <div className="relative h-16 bg-primary-light">
-        <button type="button" onClick={onClose} aria-label="Close" className={cn(iconButtonClass, "absolute top-3 right-3 z-10 bg-white")}>
+        <button type="button" onClick={onClose} aria-label="Close" className={cn(iconButtonClass, "absolute top-3 right-3 z-10 bg-surface")}>
           <CloseIcon size={12} />
         </button>
       </div>
 
       <div className="relative -mt-10 flex flex-col items-center px-6 text-center">
-        <div className="rounded-full ring-4 ring-white">
-          <Avatar name={member.name} size={80} />
+        <div className="rounded-full ring-4 ring-surface">
+          <Avatar name={member.name} size={80} src={member.avatarUrl} />
         </div>
         <h2 className="mt-3 text-lg leading-tight font-extrabold">{member.name}</h2>
         {preferred && preferred !== member.name && <p className="text-sm text-muted">Goes by {preferred}</p>}
@@ -81,6 +82,7 @@ export default function MemberProfileModal({ member, onClose, onMessage }: Membe
                   <Entry key={j.id} title={j.title} subtitle={j.company} when={formatDuration(j)} body={j.duties} />
                 ))}
               </Section>
+              {profile.payment && <PaymentDetails userId={member.id} payment={profile.payment} />}
             </div>
           )}
         </>
@@ -94,6 +96,68 @@ export default function MemberProfileModal({ member, onClose, onMessage }: Membe
         </div>
       )}
     </Modal>
+  );
+}
+
+/**
+ * Admins only: how the member gets paid. The bank account number shows its last 4 digits
+ * until "Reveal" (logged, hidden again after a minute).
+ */
+function PaymentDetails({ userId, payment }: { userId: string; payment: PaymentInfo }) {
+  const rows =
+    payment.method === "zelle"
+      ? [
+          { label: "Method", value: "Zelle" },
+          { label: "Zelle tag", value: payment.zelleTag || "—" },
+          { label: "Zelle phone", value: payment.zellePhone || "—" },
+        ]
+      : [
+          { label: "Method", value: "Bank account" },
+          { label: "Bank", value: payment.bankName || "—" },
+          { label: "Account holder", value: payment.accountHolder || "—" },
+          { label: "Account type", value: payment.accountType === "savings" ? "Savings" : "Checking" },
+          { label: "Routing number", value: payment.routingNumber || "—" },
+        ];
+
+  return (
+    <section>
+      <h3 className="mb-1.5 text-xs font-semibold text-muted">Payment (only admins can see this)</h3>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-card border bg-amber-50 px-4 py-3.5 text-sm sm:grid-cols-2">
+        {rows.map((r) => (
+          <Detail key={r.label} label={r.label} value={r.value} />
+        ))}
+        {payment.method === "bank" && <AccountNumber userId={userId} last4={payment.accountLast4} />}
+      </dl>
+    </section>
+  );
+}
+
+/** The account number, masked until an admin reveals it */
+function AccountNumber({ userId, last4 }: { userId: string; last4: string }) {
+  const { accountNumber, reveal, hide, loading, error } = useAccountNumberReveal(userId);
+
+  return (
+    <div className="min-w-0 sm:col-span-2">
+      <dt className="text-xs font-semibold text-muted">Account number</dt>
+      <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold tabular-nums">{accountNumber ?? (maskDigits(last4) || "—")}</span>
+        <button
+          type="button"
+          onClick={accountNumber ? hide : reveal}
+          disabled={loading}
+          className={cn(toggleChipClass(!!accountNumber), "disabled:opacity-60")}>
+          {loading ? "Revealing…" : accountNumber ? "Hide" : "Reveal"}
+        </button>
+        <span className="text-2xs text-subtle">
+          {accountNumber ? `Hides again in ${REVEAL_SECONDS} seconds.` : "Each reveal is logged with your name."}
+        </span>
+      </dd>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

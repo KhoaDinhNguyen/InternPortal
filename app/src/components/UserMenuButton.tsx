@@ -1,12 +1,15 @@
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import Avatar from "@icons/Avatar";
 import { cn } from "@lib/cn";
 import { ROLE_LABELS, ROLE_BADGE_CLASSES } from "../features/login/mockData";
-import { supabase } from "../lib/supabase";
+import { authApi } from "../lib/authApi";
 import type { User } from "../lib/supabase.types";
 import { useTitles } from "../features/titles/hooks";
+import NotificationSettingsModal from "../features/settings/components/NotificationSettingsModal";
+import ThemeSwitch from "../features/settings/components/ThemeSwitch";
 
 interface UserMenuButtonProps {
   currentUser: User;
@@ -17,6 +20,7 @@ const MENU_ITEM = "flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-s
 export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { nameOf } = useTitles();
@@ -33,7 +37,7 @@ export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
 
   async function handleLogout() {
     setLoading(true);
-    const { error } = await supabase.auth.signOut();
+    const { error } = await authApi.signOut();
 
     if (error) {
       setLoading(false);
@@ -54,7 +58,7 @@ export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
           "flex items-center gap-2 rounded-xl border-2 bg-primary-light px-2.5 py-1",
           menuOpen ? "border-primary" : "border-transparent",
         )}>
-        <Avatar name={currentUser.profile?.name ?? currentUser.email} size={28} />
+        <Avatar name={currentUser.profile?.name ?? currentUser.email} size={28} src={currentUser.avatarUrl} />
         {/* Name and role are hidden on phones to keep the header on one line */}
         <div className="hidden text-left sm:block">
           <div className="text-sm leading-tight font-semibold">
@@ -71,7 +75,7 @@ export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
       </button>
 
       {menuOpen && (
-        <div className="absolute top-full right-0 z-50 mt-2 min-w-50 overflow-hidden rounded-card border bg-white shadow-lg">
+        <div className="absolute top-full right-0 z-50 mt-2 min-w-60 overflow-hidden rounded-card border bg-surface shadow-lg">
           {/* Profile info header */}
           <div className="border-b border-divider px-4 pt-3.5 pb-2.5">
             <div className="text-sm font-bold">{currentUser.profile?.name ?? currentUser.email}</div>
@@ -100,6 +104,23 @@ export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
             </button>
           ))}
 
+          {/* Settings: theme applies straight away; notifications open a dialog */}
+          <div className="border-t border-divider pt-2">
+            <div className="px-4 pb-1 text-2xs font-bold tracking-wider text-subtle uppercase">Settings</div>
+            <div className="flex items-center justify-between gap-4 px-4 py-1.5 text-sm">
+              <span>Theme</span>
+              <ThemeSwitch />
+            </div>
+            <button
+              onClick={() => {
+                setMenuOpen(false);
+                setNotificationsOpen(true);
+              }}
+              className={cn(MENU_ITEM, "hover:bg-hover")}>
+              Notifications
+            </button>
+          </div>
+
           <div className="border-t border-divider">
             <button
               onClick={() => {
@@ -113,6 +134,10 @@ export default function UserMenuButton({ currentUser }: UserMenuButtonProps) {
           </div>
         </div>
       )}
+
+      {/* Portalled: the header's backdrop blur would otherwise trap the fixed dialog inside the header */}
+      {notificationsOpen &&
+        createPortal(<NotificationSettingsModal role={currentUser.role} onClose={() => setNotificationsOpen(false)} />, document.body)}
     </div>
   );
 }

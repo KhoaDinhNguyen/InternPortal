@@ -1,9 +1,10 @@
 import type { Session, AuthChangeEvent, AuthError, AuthListener, User } from "./supabase.types";
-import type { MockUser, Profile, UserRole } from "../features/login/types";
+import type { MockUser, ProfileInput, UserRole } from "../features/login/types";
 import { MOCK_USERS } from "../features/login/mockData";
 import { SEED_TITLES } from "../features/titles/mockData";
 import type { Title } from "../features/titles/types";
 import { TITLES_KEY, readList } from "./mockStore";
+import { accountRef, applySealedPayment, hasAccountNumber, sealPayment, storedProfile, withoutAccountNumber } from "./paymentVault";
 
 const STORAGE_KEY = "mock-supabase-session";
 const USERS_KEY = "mock-supabase-users";
@@ -15,7 +16,15 @@ export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 export function readSession(): Session | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const session: Session | null = raw ? JSON.parse(raw) : null;
+    // A session saved before account numbers moved to the vault: show only the last 4 digits
+    const profile = session?.user.profile;
+    if (session && profile && hasAccountNumber(profile)) {
+      const cleaned: Session = { ...session, user: { ...session.user, profile: withoutAccountNumber(profile) } };
+      writeSession(cleaned);
+      return cleaned;
+    }
+    return session;
   } catch {
     return null;
   }
@@ -27,7 +36,7 @@ export function writeSession(session: Session | null): void {
     else localStorage.removeItem(STORAGE_KEY)
   }
   catch {
-
+    // storage unavailable — the session only lasts until reload
   }
 }
 
@@ -36,8 +45,15 @@ export function writeSession(session: Session | null): void {
 export function readUsers(): MockUser[] {
   try {
     const raw = localStorage.getItem(USERS_KEY);
-    // Accounts saved before titles existed have no title or department yet
-    if (raw) return (JSON.parse(raw) as MockUser[]).map((u) => ({ ...u, titleId: u.titleId ?? null, department: u.department ?? "" }));
+    if (raw) {
+      // Accounts saved before titles existed have no title or department yet
+      const users = (JSON.parse(raw) as MockUser[]).map((u) => ({ ...u, titleId: u.titleId ?? null, department: u.department ?? "" }));
+      // Profiles saved before account numbers moved to the vault: move them there once
+      if (!users.some((u) => hasAccountNumber(u.profile))) return users;
+      const cleaned = users.map((u) => (u.profile ? { ...u, profile: withoutAccountNumber(u.profile, accountRef(u.id)) } : u));
+      writeUsers(cleaned);
+      return cleaned;
+    }
   } catch {
     // fall through to the seed data
   }
@@ -52,7 +68,10 @@ export function writeUsers(users: MockUser[]): void {
   }
 }
 
-function toPublicUser({ password: _password, ...user }: MockUser): User {
+/** The account without its password, as the app sees it */
+function toPublicUser(mockUser: MockUser): User {
+  const user: User & { password?: string } = { ...mockUser };
+  delete user.password;
   return user;
 }
 
@@ -170,14 +189,39 @@ async function createUser({
     profile: null,
     titleId: isAdminRole ? null : titleId,
     department: isAdminRole ? "" : department.trim(),
+    // The admin chose this password, so the user replaces it on first login
+    mustChangePassword: true,
   };
   writeUsers([...users, created]);
 
   return { data: { user: toPublicUser(created) }, error: null };
 }
 
-/** Updates the signed-in user's own profile. Role is deliberately not editable here. */
-async function updateUser({ profile }: { profile: Profile }): Promise<UserResponse> {
+/** Longest photo data URL accepted (about 300 KB; the profile page sends a 256 px JPEG, far smaller) */
+const MAX_AVATAR_URL_LENGTH = 400_000;
+
+/** Server-side password rules; the forms check the same ones first (see `passwordErrors`) */
+function weakPasswordError(password: string): string | null {
+  if (password.length < 8) return "Password must be at least 8 characters";
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Password must contain a letter and a number";
+  return null;
+}
+
+/**
+ * Updates the signed-in user's own profile and / or password (like Supabase's
+ * `updateUser({ password, data })`). Role is deliberately not editable here.
+ * A new password clears `mustChangePassword`. `avatarUrl` sets the profile photo; null removes it.
+ * A bank account number goes to the vault; the profile keeps only its last 4 digits.
+ */
+async function updateUser({
+  profile,
+  password,
+  avatarUrl,
+}: {
+  profile?: ProfileInput;
+  password?: string;
+  avatarUrl?: string | null;
+}): Promise<UserResponse> {
   await delay(300);
 
   const session = readSession();
@@ -187,8 +231,30 @@ async function updateUser({ profile }: { profile: Profile }): Promise<UserRespon
   const target = users.find((u) => u.id === session.user.id);
   if (!target) return { data: { user: null }, error: { message: "User not found", status: 404 } };
 
-  const updated: MockUser = { ...target, profile };
+  if (password !== undefined) {
+    const weak = weakPasswordError(password);
+    if (weak) return { data: { user: null }, error: { message: weak, status: 422 } };
+    if (password === target.password) {
+      return { data: { user: null }, error: { message: "Choose a password different from your current one", status: 422 } };
+    }
+  }
+
+  if (avatarUrl && (!avatarUrl.startsWith("data:image/") || avatarUrl.length > MAX_AVATAR_URL_LENGTH)) {
+    return { data: { user: null }, error: { message: "That photo can't be used. Try a smaller image.", status: 422 } };
+  }
+
+  const sealed = profile && sealPayment(profile.payment, target.profile?.payment);
+  if (sealed?.error) return { data: { user: null }, error: { message: sealed.error, status: 400 } };
+
+  const updated: MockUser = {
+    ...target,
+    ...(profile && sealed && { profile: storedProfile(profile, sealed.data.payment) }),
+    ...(password !== undefined && { password, mustChangePassword: false }),
+    ...(avatarUrl !== undefined && { avatarUrl: avatarUrl ?? undefined }),
+  };
+  if (avatarUrl === null) delete updated.avatarUrl;
   writeUsers(users.map((u) => (u.id === updated.id ? updated : u)));
+  if (sealed) applySealedPayment(target.id, target.profile?.payment, sealed.data);
 
   const user = toPublicUser(updated);
   const newSession: Session = { ...session, user };

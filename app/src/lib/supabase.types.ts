@@ -9,10 +9,20 @@ export interface User {
   titleId: string | null;
   /** Optional free-text extra information next to the title, set by an admin ("" when not set) */
   department: string;
-  /** Set by an admin: this user may add events and meetings on the Schedule page (admins always can) */
+  /** Set by an admin: this user may add meetings on the Schedule page (admins always can) */
   canScheduleEvents?: boolean;
   /** Set by an admin: this user may post announcements and choose who sees them (admins always can) */
   canPostAnnouncements?: boolean;
+  /**
+   * The account still has the temporary password an admin gave it. Interns and NorthStar
+   * members must choose their own on first login (see `needsOnboarding`); cleared once they do.
+   */
+  mustChangePassword?: boolean;
+  /**
+   * Optional profile photo (a small square JPEG data: URL in the mock; a storage URL once
+   * there is a backend). Set by the user, saved straight away without admin approval.
+   */
+  avatarUrl?: string;
 }
 
 export interface Session {

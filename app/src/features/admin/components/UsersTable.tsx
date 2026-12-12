@@ -21,7 +21,7 @@ interface UsersTableProps {
 }
 
 const CELL = "px-5 py-3 align-top";
-const SMALL_INPUT = "rounded-md border bg-white px-2.5 py-1 text-xs outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-neutral-100";
+const SMALL_INPUT = "rounded-md border bg-surface px-2.5 py-1 text-xs outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-neutral-100";
 
 /** Department cell: edits locally, saves on blur / Enter when it changed */
 function DepartmentField({ user, disabled, onSave }: { user: User; disabled: boolean; onSave: (value: string) => void }) {
@@ -46,7 +46,7 @@ function DepartmentField({ user, disabled, onSave }: { user: User; disabled: boo
  * All Users card:
  * - Filters: title (any of several), name and department text
  * - 5 users per page with Back / Next
- * - Per row: role (+ Intern Leader checkbox for interns, and "Can add events" for everyone
+ * - Per row: role (+ Intern Leader checkbox for interns, and "Can add meetings" for everyone
  *   but admins, who always can), title and department
  */
 export default function UsersTable({ users, myId, titles, loading, error, onUpdate }: UsersTableProps) {
@@ -178,7 +178,7 @@ export default function UsersTable({ users, myId, titles, loading, error, onUpda
                         onChange={(e) => onUpdate(u.id, { role: e.target.value as UserRole })}
                         className={cn(
                           "rounded-md border px-2.5 py-1 font-semibold outline-none disabled:cursor-not-allowed",
-                          u.role ? ROLE_BADGE_CLASSES[u.role] : "bg-white text-neutral-500",
+                          u.role ? ROLE_BADGE_CLASSES[u.role] : "bg-surface text-neutral-500",
                         )}>
                         <option value="" disabled>
                           — assign —
@@ -201,14 +201,14 @@ export default function UsersTable({ users, myId, titles, loading, error, onUpda
                         </label>
                       )}
                       {u.role && !isAdminRow && (
-                        <label className="flex items-center gap-1.5 font-semibold" title="Lets them add events and meetings on the Schedule page">
+                        <label className="flex items-center gap-1.5 font-semibold" title="Lets them add meetings on the Schedule page">
                           <input
                             type="checkbox"
                             checked={!!u.canScheduleEvents}
                             onChange={(e) => onUpdate(u.id, { canScheduleEvents: e.target.checked })}
                             className="size-3.5 cursor-pointer accent-primary"
                           />
-                          Can add events
+                          Can add meetings
                         </label>
                       )}
                       {u.role && !isAdminRow && (

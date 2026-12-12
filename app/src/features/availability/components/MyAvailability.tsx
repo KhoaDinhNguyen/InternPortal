@@ -18,7 +18,7 @@ export default function MyAvailability() {
   const today = localDateKey(new Date());
   const confirmed = useConfirmed();
 
-  if (!availability) return <SkeletonRows rows={6} label="Loading your availability" className="rounded-card border bg-white" />;
+  if (!availability) return <SkeletonRows rows={6} label="Loading your availability" className="rounded-card border bg-surface" />;
 
   return (
     <div className="flex flex-col items-start gap-5 lg:flex-row">

@@ -4,7 +4,8 @@ import { useAuth } from "../features/login/useAuth";
 import Walkthrough from "../features/tour/components/Walkthrough";
 import { useTour } from "../features/tour/hooks";
 import type { User } from "../lib/supabase.types";
-import { ADMIN_PAGES, portalPages } from "./navigation";
+import { navTarget } from "../features/tour/steps";
+import { sidebarSections } from "./navigation";
 import PortalHeader from "./PortalHeader";
 import PortalSidebar from "./PortalSidebar";
 import { usePortalStores } from "./usePortalStores";
@@ -27,9 +28,11 @@ function PortalShell({ user }: { user: User }) {
 
   const isAdmin = user.role === "admin";
   // The walkthrough visits the sidebar tabs in the order the sidebar shows them
-  const tour = useTour(user, [...portalPages(isAdmin), ...(isAdmin ? ADMIN_PAGES : [])], stores.announcements.canPost);
-  // On phones the menu slides open while the tour points at its tabs
+  const sections = sidebarSections(isAdmin);
+  const tour = useTour(user, [...sections.main, ...sections.more, ...sections.admin], stores.announcements.canPost);
+  // On phones the menu slides open while the tour points at its tabs, and "More" unfolds for its own
   const showingTab = tour.open && tour.step?.placement === "side";
+  const showingMoreTab = showingTab && sections.more.some((p) => navTarget(p.to) === tour.step?.target);
 
   return (
     <div className="flex min-h-screen">
@@ -37,8 +40,10 @@ function PortalShell({ user }: { user: User }) {
         isAdmin={isAdmin}
         unreadMessages={stores.dms.totalUnread}
         openTickets={stores.tickets.openCount}
+        pendingRequests={stores.pendingRequests}
         open={menuOpen || showingTab}
         onClose={closeMenu}
+        revealMore={showingMoreTab}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">

@@ -1,21 +1,28 @@
-import type { FormTemplate } from "./types";
+import type { FormAssignment, FormTemplate } from "./types";
 
-/** Seeded award form, matching the 2026 Still Our Children acceptance document (bank section left out on purpose) */
+/** Seeded award form template, matching the 2026 Still Our Children acceptance document (bank section left out on purpose) */
 export const SOC_FORM_ID = "form-soc-2026";
+
+/** Seeded sent form: the template above, sent to Taylor Brooks (linked from their seeded priority task) */
+export const SOC_ASSIGNMENT_ID = "assign-soc-2026-taylor";
 
 export const SEED_FORMS: FormTemplate[] = [
   {
     id: SOC_FORM_ID,
     name: "2026 Still Our Children – Award Acceptance",
-    awardName: "2026 Lalaforever's Still Our Children Scholarship",
-    amount: "$250 USD",
+    heading: "{{award}}",
+    subheading: "{{amount}}",
+    variables: [
+      { id: "v-award", key: "award", label: "Award name", type: "text", options: [], required: true },
+      { id: "v-amount", key: "amount", label: "Amount", type: "dropdown", options: ["$500 USD", "$250 USD"], required: true },
+    ],
     message:
       "Congratulations {{name}}! We are honored to award you with the {{award}}. Please complete the fields below.\n\nAny statement you do not agree to, please email scholarships@lalaforever.org with the specific statement and we will let you know if/how we can proceed. Statements marked optional are not mandatory to accept the award.",
     fields: [
-      { id: "f-name", label: "Full Name of Awardee", type: "text", required: true, prefill: "name" },
-      { id: "f-address", label: "Mailing Address of Awardee", type: "address", required: true },
-      { id: "f-phone", label: "Best Contact # of Awardee", type: "phone", required: true },
-      { id: "f-email", label: "E-mail Address of Awardee", type: "email", required: true, prefill: "email" },
+      { id: "f-name", label: "Full Name of Awardee", required: true },
+      { id: "f-address", label: "Mailing Address of Awardee", required: true },
+      { id: "f-phone", label: "Best Contact # of Awardee", required: true },
+      { id: "f-email", label: "E-mail Address of Awardee", required: true },
     ],
     statements: [
       { id: "s-accept", text: "You accept the {{award}} in the amount of {{amount}}.", required: true },
@@ -67,16 +74,28 @@ export const SEED_FORMS: FormTemplate[] = [
     ],
     signatureNote:
       "By signing this form you are also providing permission for your university to release your enrollment status and academic transcript to Lalaforever Inc. for review each semester of enrollment. Your signature below indicates that you confirm everything above, and in your original scholarship application, is true, and understand, under the penalty of perjury, that you hereby declare with your signature below that you (the awardee) filled out everything above, and all its contents, are true, correct, and your own.",
-    titleIds: ["title-soc-2026"],
-    version: 1,
     updatedAt: "2026-09-01T09:00:00.000Z",
   },
 ];
 
-export const FIELD_TYPE_LABELS = {
-  text: "Short text",
-  address: "Address",
+/** Used until an admin sends a form; user ids are the demo accounts in `login/mockData` */
+export const SEED_FORM_ASSIGNMENTS: FormAssignment[] = [
+  {
+    id: SOC_ASSIGNMENT_ID,
+    template: SEED_FORMS[0],
+    values: { award: "2026 Lalaforever's Still Our Children Scholarship", amount: "$250 USD" },
+    userId: "8f1c2a4e-0012",
+    userName: "Taylor Brooks",
+    userEmail: "taylor@portal.com",
+    assignedAt: "2026-09-02T09:00:00.000Z",
+    assignedByName: "Admin User",
+  },
+];
+
+/** What each variable type is called in the template editor */
+export const VARIABLE_TYPE_LABELS = {
+  text: "Text",
+  dropdown: "Dropdown",
   date: "Date",
-  phone: "Phone",
-  email: "Email",
 } as const;
+

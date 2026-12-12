@@ -1,5 +1,5 @@
 import type { UserRole } from "../login/types";
-import type { Certificate, Education, Job } from "../profile/types";
+import type { Certificate, Education, Job, PaymentInfo } from "../profile/types";
 
 /**
  * An admin-managed title such as "Intern-2027". It is the main key that groups
@@ -33,6 +33,8 @@ export interface TitleMember {
   department: string;
   hasProfile: boolean;
   isMe: boolean;
+  /** Their profile photo, if they've added one */
+  avatarUrl?: string;
 }
 
 /** The signed-in user's title group: the members and the group chat */
@@ -45,7 +47,7 @@ export interface MyTeam {
 
 /**
  * What teammates (and admins) can see of someone's profile on the Organization/Team page.
- * Payment details are never included.
+ * Payment details are only included for admins.
  */
 export interface MemberProfile extends TitleMember {
   preferredName: string;
@@ -56,6 +58,8 @@ export interface MemberProfile extends TitleMember {
   education: Education[];
   certificates: Certificate[];
   jobs: Job[];
+  /** How they get paid (Zelle or bank account): sent to admins only, never to teammates */
+  payment?: PaymentInfo;
 }
 
 /** Someone in the top-bar search: every activated account except your own */

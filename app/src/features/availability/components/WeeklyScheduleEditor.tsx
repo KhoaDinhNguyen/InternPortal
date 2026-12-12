@@ -31,7 +31,9 @@ export default function WeeklyScheduleEditor({ saved, onSave }: WeeklyScheduleEd
         <h2 id="weekly-schedule-heading" className="font-bold">
           Weekly schedule
         </h2>
-        <p className="mt-0.5 text-caption text-muted">Repeats every week, so you only change it when your routine changes.</p>
+        <p className="mt-0.5 text-caption text-muted">
+          These hours carry over to every week, next week included, until you change them. For a single date, add an exception below.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 border-b px-5 py-3">
@@ -95,7 +97,7 @@ export default function WeeklyScheduleEditor({ saved, onSave }: WeeklyScheduleEd
           ) : null}
         </p>
         {week.dirty && week.status !== "saved" && (
-          <button type="button" onClick={week.discard} disabled={saving} className="rounded-lg border bg-white px-3.5 py-2 text-sm font-semibold transition-colors hover:bg-hover">
+          <button type="button" onClick={week.discard} disabled={saving} className="rounded-lg border bg-surface px-3.5 py-2 text-sm font-semibold transition-colors hover:bg-hover">
             Discard
           </button>
         )}
